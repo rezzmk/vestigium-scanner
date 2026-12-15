@@ -117,7 +117,12 @@ fn scan_dirs(dirs: &[PathBuf], needle: &str, alt: Option<&str>) -> Result<Vec<Hi
     Ok(hits)
 }
 
-fn collect(path: &Path, needle: &str, alt: Option<&str>, hits: &mut Vec<Hit>) -> Result<(), String> {
+fn collect(
+    path: &Path,
+    needle: &str,
+    alt: Option<&str>,
+    hits: &mut Vec<Hit>,
+) -> Result<(), String> {
     if hits.len() >= MAX_HITS {
         return Ok(());
     }
@@ -162,7 +167,9 @@ fn collect(path: &Path, needle: &str, alt: Option<&str>, hits: &mut Vec<Hit>) ->
 
         let lowered: Vec<u8> = buf.to_ascii_lowercase();
         let matched = finder.find(&lowered).is_some()
-            || alt_finder.as_ref().is_some_and(|f| f.find(&lowered).is_some());
+            || alt_finder
+                .as_ref()
+                .is_some_and(|f| f.find(&lowered).is_some());
         if !matched {
             continue;
         }
@@ -293,7 +300,10 @@ mod tests {
         let passwords: Vec<String> = hits.iter().filter_map(|h| h.password.clone()).collect();
 
         assert!(passwords.contains(&"hunter2".to_string()));
-        assert!(passwords.contains(&"second".to_string()), "gzip not scanned");
+        assert!(
+            passwords.contains(&"second".to_string()),
+            "gzip not scanned"
+        );
         assert!(!passwords.contains(&"nope".to_string()), "binary scanned");
         assert_eq!(hits.len(), 2, "unrelated address matched");
 
@@ -319,7 +329,10 @@ mod tests {
         let finding = to_finding("local", hits.into_iter().next().unwrap());
         let json = serde_json::to_string(&finding).unwrap();
         for leaked in ["555-0142", "Secret Street"] {
-            assert!(!json.contains(leaked), "raw dump content in finding: {json}");
+            assert!(
+                !json.contains(leaked),
+                "raw dump content in finding: {json}"
+            );
         }
         assert!(finding.detail.as_deref().unwrap().ends_with("dump.csv:2"));
 
@@ -329,6 +342,9 @@ mod tests {
     #[test]
     fn missing_directory_is_an_error_not_silence() {
         let err = scan_dirs(&[PathBuf::from("/nonexistent-vestigium")], EMAIL, None);
-        assert!(err.is_err(), "a bad --local-dir must not look like 'no hits'");
+        assert!(
+            err.is_err(),
+            "a bad --local-dir must not look like 'no hits'"
+        );
     }
 }

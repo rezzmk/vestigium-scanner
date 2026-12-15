@@ -30,13 +30,17 @@ fn report_with_a_password() -> Report {
         }],
         timeline: vec![],
         findings: vec![
-            Finding::new("dehashed", Category::Credential, "Password exposed in Example")
-                .confidence(Confidence::High)
-                .credential(Credential {
-                    value: Some(SECRET.into()),
-                    prevalence: Some(1234),
-                    ..Default::default()
-                }),
+            Finding::new(
+                "dehashed",
+                Category::Credential,
+                "Password exposed in Example",
+            )
+            .confidence(Confidence::High)
+            .credential(Credential {
+                value: Some(SECRET.into()),
+                prevalence: Some(1234),
+                ..Default::default()
+            }),
         ],
     }
 }
@@ -46,9 +50,15 @@ fn terminal_report_masks_by_default() {
     let r = report_with_a_password();
     let out = report::terminal::render(
         &r,
-        &report::terminal::Style { color: false, reveal: false },
+        &report::terminal::Style {
+            color: false,
+            reveal: false,
+        },
     );
-    assert!(!out.contains(SECRET), "cleartext password leaked into the terminal report");
+    assert!(
+        !out.contains(SECRET),
+        "cleartext password leaked into the terminal report"
+    );
     assert!(out.contains('•'), "no masked form rendered");
     // The shape is still reported, so the finding stays actionable.
     assert!(out.contains("11 ch"), "password shape missing");
@@ -60,7 +70,10 @@ fn terminal_report_reveals_on_request() {
     let r = report_with_a_password();
     let out = report::terminal::render(
         &r,
-        &report::terminal::Style { color: false, reveal: true },
+        &report::terminal::Style {
+            color: false,
+            reveal: true,
+        },
     );
     assert!(out.contains(SECRET), "--reveal must print the value");
 }
@@ -80,7 +93,10 @@ fn json_omits_cleartext_unless_revealed() {
     assert_eq!(parsed["findings"][0]["credential"]["prevalence"], 1234);
 
     let revealed = report::json::render(&r, true).unwrap();
-    assert!(revealed.contains(SECRET), "--reveal must include the value in JSON");
+    assert!(
+        revealed.contains(SECRET),
+        "--reveal must include the value in JSON"
+    );
 }
 
 #[test]
@@ -111,33 +127,54 @@ fn source_ledger_distinguishes_silence_from_failure() {
         SourceReport {
             id: "hibp".into(),
             requirement: "key:hibp".into(),
-            outcome: Outcome::Skipped { reason: "no API key".into() },
+            outcome: Outcome::Skipped {
+                reason: "no API key".into(),
+            },
             elapsed_ms: 0,
         },
         SourceReport {
             id: "wmn".into(),
             requirement: "free".into(),
-            outcome: Outcome::Filtered { reason: "needs --deep".into() },
+            outcome: Outcome::Filtered {
+                reason: "needs --deep".into(),
+            },
             elapsed_ms: 0,
         },
         SourceReport {
             id: "leakcheck".into(),
             requirement: "free".into(),
-            outcome: Outcome::Error { message: "timed out".into() },
+            outcome: Outcome::Error {
+                message: "timed out".into(),
+            },
             elapsed_ms: 30_000,
         },
     ];
 
     let out = report::terminal::render(
         &r,
-        &report::terminal::Style { color: false, reveal: false },
+        &report::terminal::Style {
+            color: false,
+            reveal: false,
+        },
     );
 
-    assert!(out.contains("no records for this address"), "NoData not rendered distinctly");
-    assert!(out.contains("unavailable: no API key"), "skip reason missing");
-    assert!(out.contains("error: timed out"), "error not rendered distinctly");
+    assert!(
+        out.contains("no records for this address"),
+        "NoData not rendered distinctly"
+    );
+    assert!(
+        out.contains("unavailable: no API key"),
+        "skip reason missing"
+    );
+    assert!(
+        out.contains("error: timed out"),
+        "error not rendered distinctly"
+    );
     // A source the user filtered out is not reported as a coverage gap.
-    assert!(out.contains("not run: needs --deep"), "filter reason missing");
+    assert!(
+        out.contains("not run: needs --deep"),
+        "filter reason missing"
+    );
     // The headline must not claim a clean result when sources failed.
     assert!(
         out.contains("not evidence of absence"),
@@ -165,7 +202,10 @@ fn clean_result_is_stated_against_the_number_that_answered() {
     }];
     let out = report::terminal::render(
         &r,
-        &report::terminal::Style { color: false, reveal: false },
+        &report::terminal::Style {
+            color: false,
+            reveal: false,
+        },
     );
     assert!(
         out.contains("No breach records found. 1 of 1 eligible source(s) answered."),
@@ -179,7 +219,10 @@ fn missing_catalogue_is_announced_not_silently_absent() {
     r.reference_data.hibp_catalogue_breaches = None;
     let out = report::terminal::render(
         &r,
-        &report::terminal::Style { color: false, reveal: false },
+        &report::terminal::Style {
+            color: false,
+            reveal: false,
+        },
     );
     assert!(
         out.contains("unavailable"),

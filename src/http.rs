@@ -49,7 +49,9 @@ pub enum HttpError {
 impl std::fmt::Display for HttpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HttpError::RateLimited { retry_after_secs: Some(s) } => {
+            HttpError::RateLimited {
+                retry_after_secs: Some(s),
+            } => {
                 write!(f, "rate limited, retry in {s}s")
             }
             HttpError::RateLimited { .. } => write!(f, "rate limited"),
@@ -217,7 +219,9 @@ impl Http {
                             tokio::time::sleep(Duration::from_secs(backoff)).await;
                             continue;
                         }
-                        return Err(HttpError::RateLimited { retry_after_secs: retry_after });
+                        return Err(HttpError::RateLimited {
+                            retry_after_secs: retry_after,
+                        });
                     }
                     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
                         return Err(HttpError::Unauthorized);
@@ -230,7 +234,10 @@ impl Http {
                     if !status.is_success() {
                         return Err(HttpError::Status(status));
                     }
-                    let body = r.text().await.map_err(|e| HttpError::Network(e.to_string()))?;
+                    let body = r
+                        .text()
+                        .await
+                        .map_err(|e| HttpError::Network(e.to_string()))?;
                     if use_cache {
                         self.cache.put(&cache_key, &body);
                     }
@@ -315,7 +322,9 @@ impl Http {
                             tokio::time::sleep(Duration::from_secs(backoff)).await;
                             continue;
                         }
-                        return Err(HttpError::RateLimited { retry_after_secs: retry_after });
+                        return Err(HttpError::RateLimited {
+                            retry_after_secs: retry_after,
+                        });
                     }
                     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
                         return Err(HttpError::Unauthorized);
@@ -328,7 +337,10 @@ impl Http {
                     if !status.is_success() {
                         return Err(HttpError::Status(status));
                     }
-                    let text = r.text().await.map_err(|e| HttpError::Network(e.to_string()))?;
+                    let text = r
+                        .text()
+                        .await
+                        .map_err(|e| HttpError::Network(e.to_string()))?;
                     if cache {
                         self.cache.put(&cache_key, &text);
                     }
@@ -361,11 +373,7 @@ impl Http {
     /// an error. Account-existence checks key off specific codes (a 200 means
     /// "taken", a 404 means "free"), so the usual error mapping would discard
     /// exactly the signal they need.
-    pub async fn get_raw(
-        &self,
-        url: &str,
-        timeout: Duration,
-    ) -> Result<(u16, String), HttpError> {
+    pub async fn get_raw(&self, url: &str, timeout: Duration) -> Result<(u16, String), HttpError> {
         if self.offline {
             return Err(HttpError::Network(
                 "offline client: --dry-run makes no network requests".into(),

@@ -123,9 +123,30 @@ impl Target {
     /// Is this a shared/role mailbox rather than a person?
     pub fn role_account(&self) -> Option<&'static str> {
         const ROLES: &[&str] = &[
-            "admin", "administrator", "info", "support", "sales", "contact", "help", "noreply",
-            "no-reply", "postmaster", "webmaster", "hostmaster", "abuse", "security", "billing",
-            "marketing", "hr", "jobs", "careers", "office", "team", "hello", "mail", "root",
+            "admin",
+            "administrator",
+            "info",
+            "support",
+            "sales",
+            "contact",
+            "help",
+            "noreply",
+            "no-reply",
+            "postmaster",
+            "webmaster",
+            "hostmaster",
+            "abuse",
+            "security",
+            "billing",
+            "marketing",
+            "hr",
+            "jobs",
+            "careers",
+            "office",
+            "team",
+            "hello",
+            "mail",
+            "root",
         ];
         let base = canonicalize(&self.local, &self.domain);
         ROLES.iter().find(|r| **r == base).copied()
@@ -201,7 +222,10 @@ mod tests {
         let t = Target::parse("first.last@fastmail.com").unwrap();
         assert_eq!(t.canonical_email, None);
         let t = Target::parse("first.last+tag@fastmail.com").unwrap();
-        assert_eq!(t.canonical_email.as_deref(), Some("first.last@fastmail.com"));
+        assert_eq!(
+            t.canonical_email.as_deref(),
+            Some("first.last@fastmail.com")
+        );
     }
 
     #[test]
@@ -224,7 +248,13 @@ mod tests {
 
     #[test]
     fn spots_role_accounts() {
-        assert_eq!(Target::parse("admin@acme.com").unwrap().role_account(), Some("admin"));
-        assert_eq!(Target::parse("marcos@acme.com").unwrap().role_account(), None);
+        assert_eq!(
+            Target::parse("admin@acme.com").unwrap().role_account(),
+            Some("admin")
+        );
+        assert_eq!(
+            Target::parse("marcos@acme.com").unwrap().role_account(),
+            None
+        );
     }
 }

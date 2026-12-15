@@ -11,7 +11,12 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn client() -> std::sync::Arc<Http> {
     // Caching disabled so each test observes real request counts.
-    Http::new("vestigium-test".into(), Cache::disabled(), Duration::from_secs(5)).unwrap()
+    Http::new(
+        "vestigium-test".into(),
+        Cache::disabled(),
+        Duration::from_secs(5),
+    )
+    .unwrap()
 }
 
 #[tokio::test]
@@ -24,7 +29,9 @@ async fn not_found_is_an_answer_not_an_error() {
         .await;
 
     let http = client();
-    let result = http.get(&format!("{}/missing", server.uri()), &[], None).await;
+    let result = http
+        .get(&format!("{}/missing", server.uri()), &[], None)
+        .await;
     assert!(matches!(result, Ok(Fetched::NotFound)));
 
     // And through the JSON helper, 404 surfaces as None rather than an error,
@@ -54,7 +61,9 @@ async fn retries_after_a_429_and_then_succeeds() {
         .await;
 
     let http = client();
-    let result = http.get(&format!("{}/throttled", server.uri()), &[], None).await;
+    let result = http
+        .get(&format!("{}/throttled", server.uri()), &[], None)
+        .await;
     match result {
         Ok(Fetched::Body(b)) => assert_eq!(b, "ok"),
         other => panic!("expected a successful retry, got {other:?}"),
@@ -100,7 +109,10 @@ async fn retries_a_server_error() {
         .await;
 
     let http = client();
-    match http.get(&format!("{}/flaky", server.uri()), &[], None).await {
+    match http
+        .get(&format!("{}/flaky", server.uri()), &[], None)
+        .await
+    {
         Ok(Fetched::Body(b)) => assert_eq!(b, "recovered"),
         other => panic!("expected retry to succeed, got {other:?}"),
     }
@@ -141,7 +153,10 @@ async fn malformed_json_is_reported_as_a_decode_failure() {
     match err {
         HttpError::Decode(msg) => {
             // The message must carry a hint of what actually came back.
-            assert!(msg.contains("html") || msg.contains("expected"), "unhelpful: {msg}");
+            assert!(
+                msg.contains("html") || msg.contains("expected"),
+                "unhelpful: {msg}"
+            );
         }
         other => panic!("expected Decode, got {other:?}"),
     }
@@ -159,7 +174,10 @@ async fn raw_get_preserves_status_codes_instead_of_erroring() {
 
     let http = client();
     let (code, body) = http
-        .get_raw(&format!("{}/no-such-user", server.uri()), Duration::from_secs(5))
+        .get_raw(
+            &format!("{}/no-such-user", server.uri()),
+            Duration::from_secs(5),
+        )
         .await
         .expect("raw get must not treat 404 as failure");
     assert_eq!(code, 404);
@@ -236,8 +254,13 @@ async fn exhausted_quota_on_403_is_throttling_not_bad_auth() {
         .await
         .expect_err("403 is an error");
     match err {
-        HttpError::RateLimited { retry_after_secs: Some(s) } => {
-            assert!((1700..=1800).contains(&s), "reset not derived from header: {s}")
+        HttpError::RateLimited {
+            retry_after_secs: Some(s),
+        } => {
+            assert!(
+                (1700..=1800).contains(&s),
+                "reset not derived from header: {s}"
+            )
         }
         other => panic!("expected RateLimited, got {other:?}"),
     }

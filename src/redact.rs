@@ -177,14 +177,21 @@ mod tests {
         ];
         scrub_for_json(&mut f);
         assert!(f[0].credential.as_ref().unwrap().value.is_none());
-        assert!(f[0].credential.as_ref().unwrap().hash.is_some(), "hash kept");
+        assert!(
+            f[0].credential.as_ref().unwrap().hash.is_some(),
+            "hash kept"
+        );
     }
 
     #[test]
     fn counts_password_reuse() {
         let mk = |v: &str| {
-            crate::model::Finding::new("x", crate::model::Category::Credential, "t")
-                .credential(Credential { value: Some(v.into()), ..Default::default() })
+            crate::model::Finding::new("x", crate::model::Category::Credential, "t").credential(
+                Credential {
+                    value: Some(v.into()),
+                    ..Default::default()
+                },
+            )
         };
         let mut f = vec![mk("same"), mk("same"), mk("other")];
         annotate_reuse(&mut f);

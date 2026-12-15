@@ -80,7 +80,9 @@ impl Source for Hunter {
         let Some(r): Option<Response> = ctx.http.get_json(&url, &auth, None).await? else {
             return Ok(Vec::new());
         };
-        let Some(d) = r.data else { return Ok(Vec::new()) };
+        let Some(d) = r.data else {
+            return Ok(Vec::new());
+        };
 
         let mut findings = Vec::new();
 
@@ -122,7 +124,11 @@ impl Source for Hunter {
                 } else {
                     Confidence::Medium
                 })
-                .date(s.last_seen_on.clone().unwrap_or_else(|| s.extracted_on.clone()));
+                .date(
+                    s.last_seen_on
+                        .clone()
+                        .unwrap_or_else(|| s.extracted_on.clone()),
+                );
             if !s.uri.is_empty() {
                 f = f.url(&s.uri);
             }

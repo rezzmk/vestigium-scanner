@@ -97,7 +97,12 @@ pub async fn scan(ctx: Arc<Ctx>, target: &Target, opts: &ScanOptions) -> Report 
             };
             if let Some(outcome) = skipped {
                 return (
-                    SourceReport { id, requirement, outcome, elapsed_ms: 0 },
+                    SourceReport {
+                        id,
+                        requirement,
+                        outcome,
+                        elapsed_ms: 0,
+                    },
                     Vec::new(),
                 );
             }
@@ -162,7 +167,9 @@ pub async fn scan(ctx: Arc<Ctx>, target: &Target, opts: &ScanOptions) -> Report 
         tool: format!("vestigium {}", env!("CARGO_PKG_VERSION")),
         generated_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         target: target.info(),
-        reference_data: crate::model::ReferenceData { hibp_catalogue_breaches },
+        reference_data: crate::model::ReferenceData {
+            hibp_catalogue_breaches,
+        },
         sources,
         timeline,
         findings,

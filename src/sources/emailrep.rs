@@ -76,7 +76,11 @@ impl Source for EmailRep {
         let url = format!("https://emailrep.io/{}", urlencoding::encode(&target.email));
         let Some(r): Option<Response> = ctx
             .http
-            .get_json(&url, &[("key", key), ("accept", "application/json".into())], None)
+            .get_json(
+                &url,
+                &[("key", key), ("accept", "application/json".into())],
+                None,
+            )
             .await?
         else {
             return Ok(Vec::new());

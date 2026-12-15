@@ -53,7 +53,10 @@ async fn disabled_read_cache_always_refetches() {
 
     let url = format!("{}/fresh", server.uri());
     for _ in 0..2 {
-        assert!(matches!(http.get(&url, &[], None).await, Ok(Fetched::Body(_))));
+        assert!(matches!(
+            http.get(&url, &[], None).await,
+            Ok(Fetched::Body(_))
+        ));
     }
 }
 
@@ -64,12 +67,18 @@ fn expired_entries_are_not_served() {
 
     // Still fresh under a generous TTL...
     assert_eq!(
-        cache.get_with_ttl("GET https://example.com/ttl", 3600).as_deref(),
+        cache
+            .get_with_ttl("GET https://example.com/ttl", 3600)
+            .as_deref(),
         Some("body")
     );
     // ...and gone under a zero TTL, which is how --no-cache-like behaviour and
     // reference-data expiry are both expressed.
-    assert!(cache.get_with_ttl("GET https://example.com/ttl", 0).is_none());
+    assert!(
+        cache
+            .get_with_ttl("GET https://example.com/ttl", 0)
+            .is_none()
+    );
 }
 
 #[test]

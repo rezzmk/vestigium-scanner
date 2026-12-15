@@ -28,7 +28,10 @@ pub async fn prevalence(http: &Http, password: &str) -> Option<u64> {
         return None;
     }
     let (prefix, suffix) = split_hash(password);
-    let body = http.get_text(&format!("{RANGE_URL}/{prefix}")).await.ok()??;
+    let body = http
+        .get_text(&format!("{RANGE_URL}/{prefix}"))
+        .await
+        .ok()??;
     Some(count_in_range(&body, &suffix))
 }
 
@@ -48,8 +51,12 @@ fn count_in_range(body: &str, suffix: &str) -> u64 {
 /// Annotate every recovered cleartext credential with its corpus prevalence.
 pub async fn annotate(http: &Http, findings: &mut [Finding]) {
     for f in findings.iter_mut() {
-        let Some(cred) = f.credential.as_mut() else { continue };
-        let Some(value) = cred.value.clone() else { continue };
+        let Some(cred) = f.credential.as_mut() else {
+            continue;
+        };
+        let Some(value) = cred.value.clone() else {
+            continue;
+        };
         if cred.prevalence.is_some() {
             continue;
         }
@@ -75,21 +82,33 @@ mod tests {
     fn finds_a_matching_suffix() {
         let body = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n\
                     00D4F6E8FA6EECAD2A3AA415EEC418D38EC:2\r\n";
-        assert_eq!(count_in_range(body, "00D4F6E8FA6EECAD2A3AA415EEC418D38EC"), 2);
+        assert_eq!(
+            count_in_range(body, "00D4F6E8FA6EECAD2A3AA415EEC418D38EC"),
+            2
+        );
         // Case-insensitive, since the API returns uppercase.
-        assert_eq!(count_in_range(body, "0018a45c4d1def81644b54ab7f969b88d65"), 1);
+        assert_eq!(
+            count_in_range(body, "0018a45c4d1def81644b54ab7f969b88d65"),
+            1
+        );
     }
 
     #[test]
     fn absent_suffix_is_zero_not_an_error() {
         let body = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n";
-        assert_eq!(count_in_range(body, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"), 0);
+        assert_eq!(
+            count_in_range(body, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"),
+            0
+        );
     }
 
     #[test]
     fn tolerates_malformed_lines() {
         let body = "garbage\n\nABC:notanumber\n0018A45C4D1DEF81644B54AB7F969B88D65:7\n";
-        assert_eq!(count_in_range(body, "0018A45C4D1DEF81644B54AB7F969B88D65"), 7);
+        assert_eq!(
+            count_in_range(body, "0018A45C4D1DEF81644B54AB7F969B88D65"),
+            7
+        );
         assert_eq!(count_in_range(body, "ABC"), 0);
     }
 }

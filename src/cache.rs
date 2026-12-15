@@ -25,11 +25,19 @@ impl Cache {
             let _ = std::fs::create_dir_all(d);
             restrict(d, 0o700);
         }
-        Cache { dir, ttl_secs, read_enabled }
+        Cache {
+            dir,
+            ttl_secs,
+            read_enabled,
+        }
     }
 
     pub fn disabled() -> Cache {
-        Cache { dir: None, ttl_secs: 0, read_enabled: false }
+        Cache {
+            dir: None,
+            ttl_secs: 0,
+            read_enabled: false,
+        }
     }
 
     pub fn dir(&self) -> Option<&Path> {
@@ -38,7 +46,9 @@ impl Cache {
 
     fn path_for(&self, key: &str) -> Option<PathBuf> {
         let digest = hex::encode(Sha256::digest(key.as_bytes()));
-        self.dir.as_ref().map(|d| d.join(format!("{}.json", &digest[..32])))
+        self.dir
+            .as_ref()
+            .map(|d| d.join(format!("{}.json", &digest[..32])))
     }
 
     /// Returns the cached body if present and still within the configured TTL.
@@ -62,7 +72,9 @@ impl Cache {
 
     /// Store a body. Cache misses and write failures are never fatal.
     pub fn put(&self, key: &str, body: &str) {
-        let Some(path) = self.path_for(key) else { return };
+        let Some(path) = self.path_for(key) else {
+            return;
+        };
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -76,7 +88,10 @@ impl Cache {
     pub fn age_secs(&self, key: &str) -> Option<u64> {
         let path = self.path_for(key)?;
         let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
-        SystemTime::now().duration_since(modified).ok().map(|d| d.as_secs())
+        SystemTime::now()
+            .duration_since(modified)
+            .ok()
+            .map(|d| d.as_secs())
     }
 
     pub fn purge(&self) -> Result<usize> {

@@ -148,8 +148,7 @@ impl Source for HibpAccount {
             .unwrap_or_default();
         for b in breaches {
             findings.push(
-                Finding::new(self.id(), Category::Breach, &b.name)
-                    .confidence(Confidence::High),
+                Finding::new(self.id(), Category::Breach, &b.name).confidence(Confidence::High),
             );
         }
 

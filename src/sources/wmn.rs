@@ -161,16 +161,16 @@ impl Source for WhatsMyName {
 
         findings.sort_by(|a, b| a.title.cmp(&b.title));
 
-        let mut scope = format!(
-            "Checked {checked_sites} of {total_sites} sites for the username `{username}`"
-        );
+        let mut scope =
+            format!("Checked {checked_sites} of {total_sites} sites for the username `{username}`");
         if checked_sites < total_sites {
             scope.push_str(&format!(
                 "; {} need request shapes this source does not implement",
                 total_sites - checked_sites
             ));
         }
-        let mut summary = Finding::new(self.id(), Category::Summary, scope).confidence(Confidence::Low);
+        let mut summary =
+            Finding::new(self.id(), Category::Summary, scope).confidence(Confidence::Low);
         if candidates.len() > 1 {
             summary = summary.detail(format!(
                 "Other plausible handles for this address were not swept: {}",

@@ -16,7 +16,11 @@ pub const KNOWN_KEYS: &[(&str, &str, &str)] = &[
     ("dehashed", "VESTIGIUM_DEHASHED_KEY", "dehashed.com"),
     ("hunter", "VESTIGIUM_HUNTER_KEY", "hunter.io"),
     ("emailrep", "VESTIGIUM_EMAILREP_KEY", "emailrep.io"),
-    ("github", "VESTIGIUM_GITHUB_KEY", "github.com/settings/tokens"),
+    (
+        "github",
+        "VESTIGIUM_GITHUB_KEY",
+        "github.com/settings/tokens",
+    ),
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -53,8 +57,7 @@ pub fn default_user_agent() -> String {
 }
 
 pub fn config_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "vestigium")
-        .map(|d| d.config_dir().join("config.toml"))
+    directories::ProjectDirs::from("", "", "vestigium").map(|d| d.config_dir().join("config.toml"))
 }
 
 impl Config {
@@ -67,8 +70,7 @@ impl Config {
             if p.exists() {
                 let raw = std::fs::read_to_string(p)
                     .with_context(|| format!("reading {}", p.display()))?;
-                file = toml::from_str(&raw)
-                    .with_context(|| format!("parsing {}", p.display()))?;
+                file = toml::from_str(&raw).with_context(|| format!("parsing {}", p.display()))?;
                 found = Some(p.clone());
             }
         }
@@ -110,7 +112,10 @@ impl Config {
         if !self.has_key(name) {
             return None;
         }
-        let env = KNOWN_KEYS.iter().find(|(n, _, _)| *n == name).map(|(_, e, _)| *e);
+        let env = KNOWN_KEYS
+            .iter()
+            .find(|(n, _, _)| *n == name)
+            .map(|(_, e, _)| *e);
         match env {
             Some(e) if std::env::var(e).is_ok_and(|v| !v.trim().is_empty()) => Some("environment"),
             _ => Some("config file"),

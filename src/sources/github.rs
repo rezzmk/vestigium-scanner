@@ -87,10 +87,7 @@ impl Source for GitHub {
     }
 
     async fn probe(&self, ctx: &Ctx, target: &Target) -> Result<Vec<Finding>, ProbeError> {
-        let mut headers = vec![(
-            "accept",
-            "application/vnd.github+json".to_string(),
-        )];
+        let mut headers = vec![("accept", "application/vnd.github+json".to_string())];
         if let Some(token) = ctx.config.key("github") {
             headers.push(("authorization", format!("Bearer {token}")));
         }
@@ -131,7 +128,11 @@ impl Source for GitHub {
             let url = format!(
                 "https://api.github.com/search/commits?q=author-email:{encoded}&per_page=20"
             );
-            match ctx.http.get_json::<CommitSearch>(&url, &headers, None).await {
+            match ctx
+                .http
+                .get_json::<CommitSearch>(&url, &headers, None)
+                .await
+            {
                 Ok(Some(commits)) => {
                     // The author name on a commit is whatever git was configured
                     // with — often the person's real name.
