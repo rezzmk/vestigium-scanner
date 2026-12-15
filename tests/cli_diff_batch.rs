@@ -226,3 +226,36 @@ fn batch_rejects_an_invalid_line_with_its_location() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("list.txt:2"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+#[cfg(unix)]
+fn batch_leaves_an_existing_directory_alone_but_warns() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("existing");
+    let out = dir.join("shared");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).unwrap();
+    let list = dir.join("list.txt");
+    std::fs::write(&list, "a@example.com\n").unwrap();
+
+    let o = bin()
+        .arg("batch")
+        .arg(&list)
+        .arg("--out-dir")
+        .arg(&out)
+        .args(["--only", "local", "--no-cache"])
+        .arg("--local-dir")
+        .arg(&corpus)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let mode = std::fs::metadata(&out).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755, "an existing directory's permissions were changed");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("accessible to other users"));
+    // The report file itself is still private.
+    let file = std::fs::metadata(out.join("a@example.com.json")).unwrap();
+    assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    let _ = std::fs::remove_dir_all(&dir);
+}

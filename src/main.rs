@@ -14,7 +14,7 @@ use vestigium::diff;
 use vestigium::engine::{self, Disposition, ScanOptions};
 use vestigium::http::Http;
 use vestigium::model::{Category, Report};
-use vestigium::output::{create_private_dir, file_stem_for, write_private};
+use vestigium::output::{file_stem_for, prepare_output_dir, write_private};
 use vestigium::report;
 use vestigium::sources::{Ctx, Requirement, registry};
 use vestigium::target::Target;
@@ -149,7 +149,9 @@ async fn batch(args: BatchArgs) -> Result<ExitCode> {
     let opts = scan_options(&args.scan)?;
     // One client for the whole run, so per-host pacing spans every address.
     let ctx = live_ctx(&config, &args.scan)?;
-    create_private_dir(&args.out_dir)?;
+    if let Some(warning) = prepare_output_dir(&args.out_dir)? {
+        eprintln!("warning: {warning}");
+    }
 
     eprintln!(
         "scanning {} address(es) into {}",
