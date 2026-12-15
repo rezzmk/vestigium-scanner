@@ -103,23 +103,30 @@ impl Source for WhatsMyName {
         // Some entries probe a GraphQL or POST endpoint with the handle in the
         // request body rather than the URL. Those need request shapes this
         // source does not implement, so they are excluded and counted.
-        let sites: Vec<Site> = dataset
+        let usable: Vec<Site> = dataset
             .sites
             .into_iter()
             .filter(|s| s.valid && s.uri_check.contains("{account}"))
             .collect();
+        let usable_count = usable.len();
+        // The dataset is downloaded at runtime, so its URLs are untrusted:
+        // entries that do not resolve to a plain public web URL are dropped.
+        let sites: Vec<(Site, String)> = usable
+            .into_iter()
+            .filter_map(|s| site_url(&s.uri_check, &username).map(|u| (s, u)))
+            .collect();
+        let rejected = usable_count - sites.len();
         let checked_sites = sites.len();
 
         let semaphore = Arc::new(tokio::sync::Semaphore::new(CONCURRENCY));
         let mut tasks = Vec::new();
 
-        for site in sites {
+        for (site, url) in sites {
             let http = Arc::clone(&ctx.http);
             let sem = Arc::clone(&semaphore);
             let username = username.clone();
             tasks.push(async move {
                 let _permit = sem.acquire().await.ok()?;
-                let url = site.uri_check.replace("{account}", &username);
                 let (code, body) = http.get_raw(&url, PER_SITE_TIMEOUT).await.ok()?;
                 if !exists(&site, code, &body) {
                     return None;
@@ -128,7 +135,7 @@ impl Source for WhatsMyName {
                 let display_url = site
                     .uri_pretty
                     .as_ref()
-                    .map(|p| p.replace("{account}", &username))
+                    .and_then(|p| site_url(p, &username))
                     .unwrap_or(url);
                 Some((site, display_url))
             });
@@ -163,10 +170,15 @@ impl Source for WhatsMyName {
 
         let mut scope =
             format!("Checked {checked_sites} of {total_sites} sites for the username `{username}`");
-        if checked_sites < total_sites {
+        if usable_count < total_sites {
             scope.push_str(&format!(
                 "; {} need request shapes this source does not implement",
-                total_sites - checked_sites
+                total_sites - usable_count
+            ));
+        }
+        if rejected > 0 {
+            scope.push_str(&format!(
+                "; {rejected} skipped because their URL is not a public web address"
             ));
         }
         let mut summary =
@@ -200,6 +212,29 @@ fn exists(site: &Site, code: u16, body: &str) -> bool {
         }
     }
     code == site.e_code && (site.e_string.is_empty() || body.contains(site.e_string.as_str()))
+}
+
+/// Fill a site-list URL template with the username, and accept the result
+/// only if it is a plain web URL on a public hostname. The username is
+/// percent-encoded so it cannot add path segments or query parameters.
+/// IP literals and local-only names are refused here; hostnames that merely
+/// resolve to a private address are refused by the HTTP client's resolver.
+fn site_url(template: &str, username: &str) -> Option<String> {
+    let filled = template.replace("{account}", &urlencoding::encode(username));
+    let url = reqwest::Url::parse(&filled).ok()?;
+    if !matches!(url.scheme(), "https" | "http") || !url.username().is_empty() {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    let ip_literal = host.starts_with('[') || host.parse::<std::net::IpAddr>().is_ok();
+    if ip_literal {
+        return None;
+    }
+    let local_only = !host.contains('.')
+        || [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix));
+    (!local_only).then_some(filled)
 }
 
 #[cfg(test)]
@@ -245,5 +280,29 @@ mod tests {
         s.m_string = None;
         assert!(exists(&s, 200, "anything at all"));
         assert!(!exists(&s, 404, "anything at all"));
+    }
+
+    #[test]
+    fn site_urls_must_be_public_web_addresses() {
+        let ok = site_url("https://example.com/user/{account}", "rezzmk");
+        assert_eq!(ok.as_deref(), Some("https://example.com/user/rezzmk"));
+        for bad in [
+            "http://169.254.169.254/latest/{account}",
+            "http://127.0.0.1:8080/{account}",
+            "http://[::1]/{account}",
+            "http://localhost/{account}",
+            "http://router.lan/{account}",
+            "http://intranet/{account}",
+            "file:///etc/{account}",
+            "https://user:pw@example.com/{account}",
+        ] {
+            assert!(site_url(bad, "rezzmk").is_none(), "accepted {bad}");
+        }
+    }
+
+    #[test]
+    fn usernames_cannot_reshape_the_url() {
+        let u = site_url("https://example.com/u/{account}", "a/../admin?x=1#f").unwrap();
+        assert_eq!(u, "https://example.com/u/a%2F..%2Fadmin%3Fx%3D1%23f");
     }
 }
