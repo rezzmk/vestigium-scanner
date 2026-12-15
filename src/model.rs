@@ -88,14 +88,14 @@ pub struct Finding {
     /// Source-provided date, normalized to `YYYY-MM` or `YYYY-MM-DD` when possible.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_classes: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub records: Option<u64>,
     pub confidence: Confidence,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credential: Option<Credential>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, String>,
 }
 
@@ -277,6 +277,10 @@ pub struct ReferenceData {
     /// metadata or confirmation.
     pub hibp_catalogue_breaches: Option<usize>,
 }
+
+/// Version of the JSON report shape. Bump on any incompatible change: `diff`
+/// refuses to compare reports across versions rather than guess.
+pub const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Report {
