@@ -209,3 +209,52 @@ async fn post_sends_the_body_and_parses_the_reply() {
         .expect("post should succeed");
     assert_eq!(resp.unwrap()["total"], 1);
 }
+
+#[tokio::test]
+async fn exhausted_quota_on_403_is_throttling_not_bad_auth() {
+    let server = MockServer::start().await;
+    // GitHub's shape for an exhausted quota: 403, remaining 0, reset as epoch.
+    let reset = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 1800;
+    Mock::given(method("GET"))
+        .and(path("/quota"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .insert_header("x-ratelimit-remaining", "0")
+                .insert_header("x-ratelimit-reset", reset.to_string().as_str()),
+        )
+        // A reset half an hour out is reported at once, not slept through.
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let err = client()
+        .get(&format!("{}/quota", server.uri()), &[], None)
+        .await
+        .expect_err("403 is an error");
+    match err {
+        HttpError::RateLimited { retry_after_secs: Some(s) } => {
+            assert!((1700..=1800).contains(&s), "reset not derived from header: {s}")
+        }
+        other => panic!("expected RateLimited, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn plain_403_is_still_an_auth_failure() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/forbidden"))
+        .respond_with(ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "42"))
+        .mount(&server)
+        .await;
+
+    let err = client()
+        .get(&format!("{}/forbidden", server.uri()), &[], None)
+        .await
+        .expect_err("403 is an error");
+    assert!(matches!(err, HttpError::Unauthorized), "got {err:?}");
+}

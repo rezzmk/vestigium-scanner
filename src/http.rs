@@ -29,6 +29,9 @@ const PACING: &[(&str, u64)] = &[
 
 const MAX_RETRIES: usize = 2;
 
+/// Longest throttle window worth sleeping through before giving up.
+const MAX_BACKOFF_SECS: u64 = 30;
+
 #[derive(Debug)]
 pub enum HttpError {
     /// Throttled by the server.
@@ -204,11 +207,13 @@ impl Http {
                     if status == StatusCode::NOT_FOUND {
                         return Ok(Fetched::NotFound);
                     }
-                    if status == StatusCode::TOO_MANY_REQUESTS {
-                        let retry_after = retry_after_of(&r);
-                        if attempt < MAX_RETRIES {
+                    if let Some(retry_after) = throttle_of(&r) {
+                        // Only wait out short windows; a quota that resets in
+                        // an hour is reported, not slept through.
+                        let short = retry_after.is_none_or(|s| s <= MAX_BACKOFF_SECS);
+                        if attempt < MAX_RETRIES && short {
                             attempt += 1;
-                            let backoff = retry_after.unwrap_or(2 << attempt).min(30);
+                            let backoff = retry_after.unwrap_or(2 << attempt);
                             tokio::time::sleep(Duration::from_secs(backoff)).await;
                             continue;
                         }
@@ -300,11 +305,13 @@ impl Http {
                     if status == StatusCode::NOT_FOUND {
                         return Ok(None);
                     }
-                    if status == StatusCode::TOO_MANY_REQUESTS {
-                        let retry_after = retry_after_of(&r);
-                        if attempt < MAX_RETRIES {
+                    if let Some(retry_after) = throttle_of(&r) {
+                        // Only wait out short windows; a quota that resets in
+                        // an hour is reported, not slept through.
+                        let short = retry_after.is_none_or(|s| s <= MAX_BACKOFF_SECS);
+                        if attempt < MAX_RETRIES && short {
                             attempt += 1;
-                            let backoff = retry_after.unwrap_or(2 << attempt).min(30);
+                            let backoff = retry_after.unwrap_or(2 << attempt);
                             tokio::time::sleep(Duration::from_secs(backoff)).await;
                             continue;
                         }
@@ -465,9 +472,30 @@ fn host_of(url: &str) -> String {
         .unwrap_or_default()
 }
 
-fn retry_after_of(r: &reqwest::Response) -> Option<u64> {
-    r.headers()
-        .get("retry-after")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
+/// Is this response a throttle? `Some(retry_after)` if so.
+///
+/// 429 always is. 403 is when it carries rate-limit signals: GitHub answers an
+/// exhausted quota with 403 plus `x-ratelimit-remaining: 0`, and its secondary
+/// limits with 403 plus `retry-after`. Without this, an anonymous user who
+/// hit the limit was told their token was rejected.
+fn throttle_of(r: &reqwest::Response) -> Option<Option<u64>> {
+    let header = |name: &str| r.headers().get(name).and_then(|v| v.to_str().ok());
+    let retry_after = header("retry-after").and_then(|v| v.trim().parse::<u64>().ok());
+    let exhausted = header("x-ratelimit-remaining").is_some_and(|v| v.trim() == "0");
+    let reset_in = header("x-ratelimit-reset")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|reset| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            reset.saturating_sub(now)
+        });
+
+    match r.status() {
+        StatusCode::TOO_MANY_REQUESTS => Some(retry_after.or(reset_in)),
+        StatusCode::FORBIDDEN if exhausted => Some(retry_after.or(reset_in)),
+        StatusCode::FORBIDDEN if retry_after.is_some() => Some(retry_after),
+        _ => None,
+    }
 }
