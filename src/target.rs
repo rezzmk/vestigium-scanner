@@ -23,6 +23,55 @@ pub struct Target {
     pub sha256: String,
 }
 
+/// Characters allowed in a local part besides letters and digits. Narrower
+/// than RFC 5322 on purpose: the address is interpolated into search queries
+/// (DeHashed's `email:"…"`), URLs and file names, so quotes, backslashes,
+/// wildcards (`*`, `?`) and path or query characters are refused rather than
+/// escaped per destination. Real-world addresses fit comfortably.
+const LOCAL_PUNCTUATION: &str = "._%+-'";
+
+fn validate_local(local: &str) -> Result<()> {
+    if local.chars().count() > 64 {
+        bail!("local part longer than 64 characters");
+    }
+    if let Some(c) = local
+        .chars()
+        .find(|c| !(c.is_alphanumeric() || LOCAL_PUNCTUATION.contains(*c)))
+    {
+        bail!("local part contains `{}`", c.escape_default());
+    }
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        bail!("local part has a misplaced dot");
+    }
+    Ok(())
+}
+
+/// A hostname: dot-separated labels of letters, digits and inner hyphens.
+/// Rules out IP literals, ports, paths and query strings, which would
+/// otherwise flow into DNS lookups and the MTA-STS URL.
+fn validate_domain(domain: &str) -> Result<()> {
+    if domain.len() > 253 {
+        bail!("domain longer than 253 characters");
+    }
+    let labels: Vec<&str> = domain.split('.').collect();
+    for label in &labels {
+        if label.is_empty() || label.chars().count() > 63 {
+            bail!("domain has an empty or overlong label");
+        }
+        if let Some(c) = label.chars().find(|c| !(c.is_alphanumeric() || *c == '-')) {
+            bail!("domain contains `{}`", c.escape_default());
+        }
+        if label.starts_with('-') || label.ends_with('-') {
+            bail!("domain label starts or ends with a hyphen");
+        }
+    }
+    let tld = labels.last().copied().unwrap_or_default();
+    if tld.chars().all(|c| c.is_ascii_digit()) {
+        bail!("domain looks like an IP address");
+    }
+    Ok(())
+}
+
 /// Providers that ignore dots in the local part.
 const DOT_INSENSITIVE: &[&str] = &["gmail.com", "googlemail.com"];
 
@@ -72,6 +121,8 @@ impl Target {
         if email.contains(char::is_whitespace) {
             bail!("`{input}` contains whitespace");
         }
+        validate_local(local).with_context(|| format!("`{input}` is not a usable address"))?;
+        validate_domain(domain).with_context(|| format!("`{input}` is not a usable address"))?;
 
         let canonical = canonicalize(local, domain);
         let canonical_email = (canonical != local).then(|| format!("{canonical}@{domain}"));
@@ -195,6 +246,41 @@ mod tests {
             "a@example..com",
         ] {
             assert!(Target::parse(bad).is_err(), "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_characters_that_could_reshape_a_query_or_url() {
+        for bad in [
+            "x\"y@example.com", // breaks out of DeHashed's email:"…"
+            "*@company.com",    // wildcard: everyone at the company
+            "a?b@example.com",
+            "a\\b@example.com",
+            "a/b@example.com",
+            ".a@example.com",
+            "a.@example.com",
+            "a..b@example.com",
+            "a@evil.com/x?q",
+            "a@example.com:8080",
+            "a@127.0.0.1",
+            "a@-bad.com",
+            "a@[127.0.0.1]",
+        ] {
+            assert!(Target::parse(bad).is_err(), "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn accepts_real_world_addresses() {
+        for good in [
+            "first.last@example.com",
+            "first.last+tag@sub.example.co.uk",
+            "o'brien@example.ie",
+            "user_name-1%2@xn--bcher-kva.example",
+            "josé@exemplo.com.br",
+            "a@münchen.de",
+        ] {
+            assert!(Target::parse(good).is_ok(), "should accept {good:?}");
         }
     }
 
