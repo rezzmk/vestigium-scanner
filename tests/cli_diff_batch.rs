@@ -252,7 +252,10 @@ fn batch_leaves_an_existing_directory_alone_but_warns() {
         .unwrap();
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     let mode = std::fs::metadata(&out).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o755, "an existing directory's permissions were changed");
+    assert_eq!(
+        mode, 0o755,
+        "an existing directory's permissions were changed"
+    );
     assert!(String::from_utf8_lossy(&o.stderr).contains("accessible to other users"));
     // The report file itself is still private.
     let file = std::fs::metadata(out.join("a@example.com.json")).unwrap();
