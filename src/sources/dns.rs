@@ -224,7 +224,10 @@ impl Source for MailInfrastructure {
                         .map(|p| format!("p={p}"))
                         .unwrap_or_else(|| "absent".into())
                 ))
-                .confidence(posture.1),
+                .confidence(posture.1)
+                // Stable tags for remediation rules, independent of wording.
+                .extra("spf", if spf.is_some() { "present" } else { "absent" })
+                .extra("dmarc", dmarc_policy.as_deref().unwrap_or("absent")),
         );
 
         Ok(findings)

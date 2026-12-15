@@ -98,6 +98,31 @@ credential. Prevalence comes from the Pwned Passwords range API via
 k-anonymity — only a five-character hash prefix leaves the machine. Responses
 from sources that return cleartext are never written to the on-disk cache.
 
+## Self-audit reports
+
+```
+vestigium check you@example.com --format markdown -o audit.md
+vestigium check you@example.com --format html -o audit.html
+vestigium check you@example.com --format sarif -o audit.sarif
+```
+
+The document formats open with **what to do**: a prioritized list of actions
+(rotate exposed passwords, stop reuse, clean a device that leaked to a stealer,
+set a carrier PIN after a phone leak, enforce DMARC…), each with steps and the
+breaches or checks that triggered it. The evidence follows: the timeline,
+masked credentials, supporting findings and source coverage.
+
+- **Markdown** has checklist steps that you can paste into a ticket.
+- **HTML** is a single self-contained file that loads nothing from the network,
+  with every value escaped.
+- **SARIF 2.1.0** gives one rule per action (`VEST001`…) and one result per piece of
+  evidence, with stable fingerprints, for GitHub code scanning or any
+  SARIF-aware dashboard. It never carries credential values, even with
+  `--reveal`.
+
+Every format masks credentials unless `--reveal` is given, and `-o` writes the
+file owner-only (0600).
+
 ## Seeing what you disclose before you disclose it
 
 ```
@@ -112,7 +137,9 @@ client that refuses to touch the network, and a test asserts it.
 ## Useful flags
 
 ```
---json                 machine-readable output (schema-versioned)
+--format <FMT>         terminal (default), json, markdown, html or sarif
+-o, --output <FILE>    write the report to a file (0600) instead of stdout
+--json                 shorthand for --format json (schema-versioned)
 --reveal               print credentials in cleartext
 --deep                 include the request-heavy username sweep
 --free-only            skip every source that needs a paid key
@@ -147,8 +174,8 @@ are rendered at low confidence and labelled as such.
 ## Development
 
 ```
-cargo test     # 64 tests: parsers against real captured payloads,
-               # correlation, masking, cache, and HTTP degradation
+cargo test     # parsers against real captured payloads, correlation,
+               # masking in every output format, cache, and HTTP degradation
                # (429 + retry-after, 5xx retry, 404, malformed JSON)
 ```
 

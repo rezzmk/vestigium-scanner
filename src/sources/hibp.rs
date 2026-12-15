@@ -194,6 +194,7 @@ impl Source for HibpAccount {
                              address and its password. Treat that password as compromised.",
                         )
                         .confidence(Confidence::High)
+                        .extra("kind", "stealer_log")
                         .extra("site", d),
                     );
                 }
