@@ -2,6 +2,7 @@
 //! and transparent response caching.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,14 @@ const PACING: &[(&str, u64)] = &[
 
 const MAX_RETRIES: usize = 2;
 
+/// Largest API response accepted, measured after decompression. The biggest
+/// legitimate one (the HIBP catalogue) is a few MiB; the cap stops a hostile
+/// or broken endpoint, or a gzip bomb, from exhausting memory.
+const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+
+/// Account-existence checks match a short marker near the top of a page.
+const RAW_BODY_BYTES: usize = 8192;
+
 /// Longest throttle window worth sleeping through before giving up.
 const MAX_BACKOFF_SECS: u64 = 30;
 
@@ -44,6 +53,9 @@ pub enum HttpError {
     Network(String),
     /// Response did not match the schema we expect.
     Decode(String),
+    /// The server redirected to another origin. API clients refuse to follow
+    /// that, because the key headers would be forwarded with the request.
+    CrossOriginRedirect,
 }
 
 impl std::fmt::Display for HttpError {
@@ -59,6 +71,10 @@ impl std::fmt::Display for HttpError {
             HttpError::Status(s) => write!(f, "HTTP {}", s.as_u16()),
             HttpError::Network(m) => write!(f, "network error: {m}"),
             HttpError::Decode(m) => write!(f, "unexpected response: {m}"),
+            HttpError::CrossOriginRedirect => write!(
+                f,
+                "refused a redirect to another origin (the API key was not forwarded)"
+            ),
         }
     }
 }
@@ -73,7 +89,12 @@ pub enum Fetched {
 }
 
 pub struct Http {
+    /// For the APIs: carries keys, so it never follows a redirect off-origin.
     client: Client,
+    /// For account-existence checks against arbitrary third-party sites:
+    /// follows redirects, sends no credentials, and will not connect to
+    /// loopback, private or link-local addresses.
+    raw_client: Client,
     cache: Cache,
     user_agent: String,
     /// Last request time per host, so pacing survives across concurrent sources.
@@ -88,9 +109,19 @@ impl Http {
             .timeout(timeout)
             .connect_timeout(Duration::from_secs(10))
             .gzip(true)
+            .redirect(same_origin_redirects())
+            .build()?;
+        let raw_client = Client::builder()
+            .user_agent(user_agent.clone())
+            .timeout(timeout)
+            .connect_timeout(Duration::from_secs(10))
+            .gzip(true)
+            .redirect(reqwest::redirect::Policy::limited(5))
+            .dns_resolver(Arc::new(PublicOnlyResolver))
             .build()?;
         Ok(Arc::new(Http {
             client,
+            raw_client,
             cache,
             user_agent,
             last_hit: Mutex::new(HashMap::new()),
@@ -103,6 +134,7 @@ impl Http {
     pub fn offline(user_agent: String) -> Arc<Http> {
         Arc::new(Http {
             client: Client::new(),
+            raw_client: Client::new(),
             cache: Cache::disabled(),
             user_agent,
             last_hit: Mutex::new(HashMap::new()),
@@ -231,13 +263,15 @@ impl Http {
                         tokio::time::sleep(Duration::from_millis(500 * attempt as u64)).await;
                         continue;
                     }
+                    // The redirect policy stops at an off-origin hop and hands
+                    // back the 3xx itself.
+                    if status.is_redirection() {
+                        return Err(HttpError::CrossOriginRedirect);
+                    }
                     if !status.is_success() {
                         return Err(HttpError::Status(status));
                     }
-                    let body = r
-                        .text()
-                        .await
-                        .map_err(|e| HttpError::Network(e.to_string()))?;
+                    let body = read_capped(r, MAX_BODY_BYTES).await?;
                     if use_cache {
                         self.cache.put(&cache_key, &body);
                     }
@@ -334,13 +368,15 @@ impl Http {
                         tokio::time::sleep(Duration::from_millis(500 * attempt as u64)).await;
                         continue;
                     }
+                    // The redirect policy stops at an off-origin hop and hands
+                    // back the 3xx itself.
+                    if status.is_redirection() {
+                        return Err(HttpError::CrossOriginRedirect);
+                    }
                     if !status.is_success() {
                         return Err(HttpError::Status(status));
                     }
-                    let text = r
-                        .text()
-                        .await
-                        .map_err(|e| HttpError::Network(e.to_string()))?;
+                    let text = read_capped(r, MAX_BODY_BYTES).await?;
                     if cache {
                         self.cache.put(&cache_key, &text);
                     }
@@ -391,7 +427,7 @@ impl Http {
 
         self.pace(&host_of(url)).await;
         let resp = self
-            .client
+            .raw_client
             .get(url)
             .header(USER_AGENT, &self.user_agent)
             .timeout(timeout)
@@ -402,13 +438,7 @@ impl Http {
         let code = resp.status().as_u16();
         // Existence checks match on a short marker string, so a truncated body
         // is enough and avoids pulling whole pages into memory.
-        let body: String = resp
-            .text()
-            .await
-            .unwrap_or_default()
-            .chars()
-            .take(8192)
-            .collect();
+        let body = read_truncated(resp, RAW_BODY_BYTES).await;
 
         self.cache.put(&cache_key, &format!("{code}\n{body}"));
         Ok((code, body))
@@ -505,5 +535,139 @@ fn throttle_of(r: &reqwest::Response) -> Option<Option<u64>> {
         StatusCode::FORBIDDEN if exhausted => Some(retry_after.or(reset_in)),
         StatusCode::FORBIDDEN if retry_after.is_some() => Some(retry_after),
         _ => None,
+    }
+}
+
+/// Read a body, failing if it exceeds `cap` bytes. Reads chunk by chunk so an
+/// oversized body is abandoned without being held in memory.
+async fn read_capped(mut r: reqwest::Response, cap: usize) -> Result<String, HttpError> {
+    let mut buf: Vec<u8> = Vec::new();
+    while let Some(chunk) = r
+        .chunk()
+        .await
+        .map_err(|e| HttpError::Network(short_err(&e)))?
+    {
+        if buf.len() + chunk.len() > cap {
+            return Err(HttpError::Decode(format!(
+                "response larger than {} MiB",
+                cap / (1024 * 1024)
+            )));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Read at most `cap` bytes of a body and stop, keeping what arrived.
+async fn read_truncated(mut r: reqwest::Response, cap: usize) -> String {
+    let mut buf: Vec<u8> = Vec::new();
+    while let Ok(Some(chunk)) = r.chunk().await {
+        let room = cap - buf.len();
+        buf.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if buf.len() >= cap {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// API requests carry keys in custom headers (`hibp-api-key`, `x-api-key`…),
+/// which reqwest, unlike `Authorization`, does not strip when a redirect
+/// crosses hosts. So API redirects are followed only within one origin
+/// (scheme, host and port); anything else stops and surfaces as
+/// [`HttpError::CrossOriginRedirect`].
+fn same_origin_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("too many redirects");
+        }
+        let Some(first) = attempt.previous().first() else {
+            return attempt.stop();
+        };
+        let next = attempt.url();
+        let same_origin = next.scheme() == first.scheme()
+            && next.host_str() == first.host_str()
+            && next.port_or_known_default() == first.port_or_known_default();
+        if same_origin {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
+/// DNS for the raw client: resolves normally, then drops every address that
+/// is not publicly routable. The URLs it fetches come from a dataset
+/// downloaded at runtime, so a tampered entry (or a hostname that resolves to
+/// 127.0.0.1) must not be able to reach this machine's services, the LAN or
+/// a cloud metadata endpoint.
+struct PublicOnlyResolver;
+
+impl reqwest::dns::Resolve for PublicOnlyResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| is_public(a.ip()))
+                .collect();
+            if addrs.is_empty() {
+                return Err(format!("{host} has no publicly routable address").into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Publicly routable unicast. Spelled out because `IpAddr::is_global` is
+/// still unstable.
+pub fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            !(v4.is_unspecified()
+                || v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                || o[0] == 0
+                || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64/10 shared (CGNAT)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0/24 IETF
+                || (o[0] == 198 && (o[1] & 0xfe) == 18) // 198.18/15 benchmarking
+                || o[0] >= 240) // 240/4 reserved
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public(IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            !(v6.is_unspecified()
+                || v6.is_loopback()
+                || v6.is_multicast()
+                || (seg[0] & 0xfe00) == 0xfc00 // fc00::/7 unique local
+                || (seg[0] & 0xffc0) == 0xfe80 // fe80::/10 link local
+                || (seg[0] == 0x2001 && seg[1] == 0x0db8)) // documentation
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_public_addresses_are_public() {
+        for private in [
+            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254",
+            "100.64.0.1", "0.0.0.0", "255.255.255.255", "::1", "fd00::1", "fe80::1",
+            "::ffff:127.0.0.1", "::ffff:169.254.169.254",
+        ] {
+            assert!(!is_public(private.parse().unwrap()), "{private} treated as public");
+        }
+        for public in ["1.1.1.1", "140.82.112.3", "2606:4700:4700::1111"] {
+            assert!(is_public(public.parse().unwrap()), "{public} treated as private");
+        }
     }
 }

@@ -281,3 +281,107 @@ async fn plain_403_is_still_an_auth_failure() {
         .expect_err("403 is an error");
     assert!(matches!(err, HttpError::Unauthorized), "got {err:?}");
 }
+
+#[tokio::test]
+async fn api_keys_never_follow_a_redirect_to_another_origin() {
+    let api = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/account"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("location", format!("{}/collect", elsewhere.uri()).as_str()),
+        )
+        .mount(&api)
+        .await;
+    // Different port, so a different origin: it must never see the request.
+    Mock::given(method("GET"))
+        .and(path("/collect"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(0)
+        .mount(&elsewhere)
+        .await;
+
+    let err = client()
+        .get(
+            &format!("{}/account", api.uri()),
+            &[("hibp-api-key", "secret-key".to_string())],
+            None,
+        )
+        .await
+        .expect_err("cross-origin redirect must not be followed");
+    assert!(matches!(err, HttpError::CrossOriginRedirect), "got {err:?}");
+}
+
+#[tokio::test]
+async fn same_origin_redirects_are_still_followed() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/old"))
+        .respond_with(ResponseTemplate::new(301).insert_header("location", "/new"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/new"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("moved"))
+        .mount(&server)
+        .await;
+
+    match client()
+        .get(&format!("{}/old", server.uri()), &[], None)
+        .await
+        .unwrap()
+    {
+        Fetched::Body(b) => assert_eq!(b, "moved"),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn oversized_api_responses_are_refused() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/huge"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'a'; 33 * 1024 * 1024]))
+        .mount(&server)
+        .await;
+    let err = client()
+        .get(&format!("{}/huge", server.uri()), &[], None)
+        .await
+        .expect_err("33 MiB is over the cap");
+    assert!(matches!(err, HttpError::Decode(_)), "got {err:?}");
+}
+
+#[tokio::test]
+async fn raw_checks_read_only_the_top_of_a_page() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("x".repeat(100_000)))
+        .mount(&server)
+        .await;
+    let (code, body) = client()
+        .get_raw(&format!("{}/profile", server.uri()), Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(code, 200);
+    assert_eq!(body.len(), 8192);
+}
+
+#[tokio::test]
+async fn raw_checks_refuse_hostnames_that_resolve_to_this_machine() {
+    // A site-list entry (or a redirect) naming a host that resolves to
+    // loopback must not reach local services.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let url = format!("http://localhost:{}/admin", server.address().port());
+    let err = client()
+        .get_raw(&url, Duration::from_secs(5))
+        .await
+        .expect_err("localhost must be refused");
+    assert!(matches!(err, HttpError::Network(_)), "got {err:?}");
+}
