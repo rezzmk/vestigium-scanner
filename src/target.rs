@@ -113,9 +113,10 @@ impl Target {
             }
         }
 
-        out.sort();
-        out.dedup();
-        out.retain(|u| u.len() >= 3);
+        // Order is meaningful: the first candidate is the one the --deep sweep
+        // checks, so the full local part must stay first. Dedup in place.
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|u| u.len() >= 3 && seen.insert(u.clone()));
         out
     }
 
@@ -209,6 +210,16 @@ mod tests {
         let u = t.username_candidates();
         assert!(u.contains(&"marcoscaramalho1987".to_string()));
         assert!(u.contains(&"marcoscaramalho".to_string()));
+    }
+
+    #[test]
+    fn full_local_part_is_the_first_candidate() {
+        let t = Target::parse("john.smith1987@example.com").unwrap();
+        let u = t.username_candidates();
+        assert_eq!(u[0], "john.smith1987");
+        assert!(u.contains(&"john".to_string()));
+        let unique: std::collections::HashSet<_> = u.iter().collect();
+        assert_eq!(unique.len(), u.len(), "duplicate candidates: {u:?}");
     }
 
     #[test]
