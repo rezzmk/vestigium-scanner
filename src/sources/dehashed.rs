@@ -89,7 +89,7 @@ impl Source for DeHashed {
             .to_string();
 
         let body = serde_json::json!({
-            "query": format!("email:\"{}\"", target.email),
+            "query": format!("email:\"{}\"", quote_escape(&target.email)),
             "page": 1,
             "size": 100,
             "de_dupe": true,
@@ -201,6 +201,13 @@ impl Source for DeHashed {
     }
 }
 
+/// Escape a value for use inside DeHashed's double-quoted query syntax.
+/// `Target::parse` already refuses quotes and backslashes; this keeps the
+/// query intact even if that validation is ever loosened.
+fn quote_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
 /// Identify a hash by its shape. Length alone cannot distinguish every
 /// algorithm, so anything ambiguous is reported as unknown rather than guessed.
 fn guess_algorithm(hash: &str) -> &'static str {
@@ -280,5 +287,10 @@ mod tests {
         assert_eq!(guess_algorithm("$argon2id$v=19$..."), "argon2");
         // Not hex and not a known prefix: say so rather than guess.
         assert_eq!(guess_algorithm("zzzz"), "unknown hash");
+    }
+
+    #[test]
+    fn query_values_cannot_close_the_quotes() {
+        assert_eq!(quote_escape(r#"a"b\c"#), r#"a\"b\\c"#);
     }
 }

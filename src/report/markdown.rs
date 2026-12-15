@@ -5,9 +5,12 @@ use crate::model::{Category, Report};
 use crate::redact;
 use crate::remediate::{self, Severity};
 
-use super::{filtered_count, ledger, outcome_text, supporting_findings, visible_extras};
+use super::{
+    filtered_count, is_web_url, ledger, outcome_text, supporting_findings, visible_extras,
+};
 
 pub fn render(report: &Report, reveal: bool) -> String {
+    let report = &super::sanitized(report);
     let plan = remediate::plan(report);
     let mut o = String::new();
 
@@ -117,8 +120,14 @@ pub fn render(report: &Report, reveal: bool) -> String {
             for (k, v) in visible_extras(f) {
                 o.push_str(&format!(" · {}: {}", inline(k), inline(v)));
             }
-            if let Some(u) = &f.url {
-                o.push_str(&format!(" · <{}>", u.replace('>', "%3E")));
+            // Only web links become clickable; any other scheme (javascript:,
+            // data:, file:) is shown as inert text.
+            match f.url.as_deref() {
+                Some(u) if is_web_url(u) => {
+                    o.push_str(&format!(" · <{}>", u.replace(['<', '>', ' '], "")));
+                }
+                Some(u) => o.push_str(&format!(" · `{}`", code(u))),
+                None => {}
             }
             o.push('\n');
         }

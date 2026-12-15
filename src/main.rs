@@ -14,7 +14,7 @@ use vestigium::diff;
 use vestigium::engine::{self, Disposition, ScanOptions};
 use vestigium::http::Http;
 use vestigium::model::{Category, Report};
-use vestigium::output::{create_private_dir, file_stem_for, write_private};
+use vestigium::output::{file_stem_for, prepare_output_dir, write_private};
 use vestigium::report;
 use vestigium::sources::{Ctx, Requirement, registry};
 use vestigium::target::Target;
@@ -41,6 +41,16 @@ async fn main() -> ExitCode {
             ExitCode::from(EXIT_ERROR)
         }
     }
+}
+
+/// Load configuration, surfacing a key-file permission problem on stderr so
+/// it is seen whatever the command.
+fn load_config() -> Result<Config> {
+    let config = Config::load().context("loading configuration")?;
+    if let Some(warning) = &config.permission_warning {
+        eprintln!("warning: {warning}");
+    }
+    Ok(config)
 }
 
 fn scan_options(flags: &ScanFlags) -> Result<ScanOptions> {
@@ -85,7 +95,7 @@ fn render(report: &Report, format: Format, reveal: bool, color: bool) -> Result<
 
 async fn check(args: CheckArgs) -> Result<()> {
     let target = Target::parse(&args.email)?;
-    let config = Arc::new(Config::load().context("loading configuration")?);
+    let config = Arc::new(load_config()?);
     let color = !args.no_color && std::env::var_os("NO_COLOR").is_none();
     let opts = scan_options(&args.scan)?;
 
@@ -145,11 +155,13 @@ fn read_targets(path: &Path) -> Result<Vec<Target>> {
 
 async fn batch(args: BatchArgs) -> Result<ExitCode> {
     let targets = read_targets(&args.file)?;
-    let config = Arc::new(Config::load().context("loading configuration")?);
+    let config = Arc::new(load_config()?);
     let opts = scan_options(&args.scan)?;
     // One client for the whole run, so per-host pacing spans every address.
     let ctx = live_ctx(&config, &args.scan)?;
-    create_private_dir(&args.out_dir)?;
+    if let Some(warning) = prepare_output_dir(&args.out_dir)? {
+        eprintln!("warning: {warning}");
+    }
 
     eprintln!(
         "scanning {} address(es) into {}",
@@ -331,7 +343,7 @@ fn dry_run(ctx: &Ctx, target: &Target, opts: &ScanOptions, color: bool) -> Resul
 }
 
 fn list_sources() -> Result<()> {
-    let config = Config::load()?;
+    let config = load_config()?;
     println!(
         "{:<14} {:<16} {:<11} DESCRIPTION",
         "SOURCE", "REQUIREMENT", "STATUS"
@@ -365,7 +377,7 @@ fn list_sources() -> Result<()> {
 }
 
 fn show_config() -> Result<()> {
-    let config = Config::load()?;
+    let config = load_config()?;
     match &config.config_path {
         Some(p) => println!("config file   {}", p.display()),
         None => println!(
@@ -397,7 +409,7 @@ fn show_config() -> Result<()> {
 }
 
 fn purge() -> Result<()> {
-    let config = Config::load()?;
+    let config = load_config()?;
     let cache = Cache::new(config.cache_ttl_secs, true);
     let n = cache.purge()?;
     println!("removed {n} cached response(s)");

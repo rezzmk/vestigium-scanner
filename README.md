@@ -89,7 +89,8 @@ cache_ttl_secs = 86400
 ```
 
 `vestigium config` shows what is resolved and where each key came from. Key
-values are never printed.
+values are never printed. Keep the file owner-only (`chmod 600`); vestigium
+warns on every run if a file holding keys is readable by other users.
 
 ## Credentials are masked by default
 

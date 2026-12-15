@@ -62,7 +62,7 @@ pub fn render(cred: &Credential, reveal: bool) -> String {
             if reveal {
                 parts.push(h.clone());
             } else {
-                parts.push(format!("{}…", h.chars().take(8).collect::<String>()));
+                parts.push(hash_prefix(h));
             }
         }
         (None, None) => parts.push("(no value returned)".into()),
@@ -89,8 +89,20 @@ pub fn scrub_for_json(findings: &mut [Finding]) {
     for f in findings.iter_mut() {
         if let Some(c) = f.credential.as_mut() {
             c.value = None;
+            // Unsalted MD5/SHA-1 hashes crack in seconds, so a full hash is
+            // as good as the password. Keep only an identifying prefix, as
+            // the terminal report does.
+            c.hash = c.hash.as_deref().map(hash_prefix);
         }
     }
+}
+
+/// Enough of a hash to tell two apart, never enough to crack: at most eight
+/// characters, and never more than half of it.
+pub fn hash_prefix(hash: &str) -> String {
+    let n = hash.chars().count();
+    let keep = (n / 2).min(8);
+    format!("{}…", hash.chars().take(keep).collect::<String>())
 }
 
 /// Count how many of this target's breaches share each password value, so

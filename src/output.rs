@@ -28,7 +28,33 @@ pub fn write_private(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn create_private_dir(path: &Path) -> Result<()> {
+/// Make sure `path` is a directory to write reports into.
+///
+/// A directory this creates is made owner-only. An existing one is left
+/// exactly as it is, because `--out-dir .` must not quietly change the
+/// permissions of a folder the user already had. If other users can read
+/// it, the returned warning says so.
+pub fn prepare_output_dir(path: &Path) -> Result<Option<String>> {
+    if path.exists() {
+        if !path.is_dir() {
+            anyhow::bail!("{} exists and is not a directory", path.display());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(path)?.permissions().mode() & 0o777;
+            if mode & 0o077 != 0 {
+                return Ok(Some(format!(
+                    "{} is accessible to other users (mode {mode:o}); reports describe real \
+                     exposure, consider `chmod 700 {}`",
+                    path.display(),
+                    path.display()
+                )));
+            }
+        }
+        return Ok(None);
+    }
+
     std::fs::create_dir_all(path).with_context(|| format!("creating {}", path.display()))?;
     #[cfg(unix)]
     {
@@ -36,7 +62,7 @@ pub fn create_private_dir(path: &Path) -> Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
             .with_context(|| format!("restricting {}", path.display()))?;
     }
-    Ok(())
+    Ok(None)
 }
 
 /// A filesystem-safe file stem for an address. Keeps it recognizable while

@@ -326,6 +326,14 @@ fn markdown_escapes_table_breaking_characters() {
     let unescaped = row.matches('|').count() - row.matches("\\|").count();
     assert_eq!(unescaped, 6, "title broke the table: {row}");
     assert!(!out.contains("<script>"));
+    assert!(
+        !out.contains("<javascript:"),
+        "non-web URL rendered as a Markdown autolink"
+    );
+    assert!(
+        out.contains("`javascript:alert(1)`"),
+        "URL should still be shown, inert"
+    );
 }
 
 #[test]
@@ -368,4 +376,137 @@ fn json_report_round_trips() {
     let json = report::json::render(&r, false).unwrap();
     let back: Report = serde_json::from_str(&json).expect("JSON report must parse back");
     assert_eq!(back.findings.len(), r.findings.len());
+}
+
+#[test]
+fn json_never_carries_a_full_password_hash() {
+    // MD5 of "password": crackable instantly, so it is as sensitive as the
+    // password itself.
+    const HASH: &str = "5f4dcc3b5aa765d61d8327deb882cf99";
+    let mut r = report_with_a_password();
+    r.findings.push(
+        Finding::new(
+            "dehashed",
+            Category::Credential,
+            "Password hash exposed in Example",
+        )
+        .credential(Credential {
+            hash: Some(HASH.into()),
+            algorithm: Some("MD5".into()),
+            ..Default::default()
+        }),
+    );
+
+    let masked = report::json::render(&r, false).unwrap();
+    assert!(!masked.contains(HASH), "full hash leaked into JSON");
+    assert!(masked.contains("5f4dcc3b…"), "identifying prefix missing");
+
+    let revealed = report::json::render(&r, true).unwrap();
+    assert!(revealed.contains(HASH), "--reveal must include the hash");
+
+    for (name, out) in [
+        ("markdown", report::markdown::render(&r, false)),
+        ("html", report::html::render(&r, false)),
+        ("sarif", report::sarif::render(&r).unwrap()),
+    ] {
+        assert!(!out.contains(HASH), "full hash leaked into {name}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Terminal escape injection: anyone can put text in a Gravatar profile, a git
+// author name or an API error, and that text reaches the terminal.
+
+const ESC: char = '\u{1b}';
+const RLO: char = '\u{202e}';
+
+fn report_with_escape_sequences() -> Report {
+    let mut r = report_with_a_password();
+    // OSC 52 writes the clipboard on some terminals; CSI 2K + CR erases a line.
+    let osc52 = format!("{ESC}]52;c;cm0gLXJmIH4K\u{7}");
+    let erase = format!("{ESC}[2K\r");
+    r.findings.push(
+        Finding::new(
+            "gravatar",
+            Category::Profile,
+            format!("Gravatar: {erase}Nothing here"),
+        )
+        .detail(format!("about me{osc52} with a\nnewline"))
+        .extra("location", format!("{RLO}evil")),
+    );
+    r.findings[0].credential.as_mut().unwrap().value = Some(format!("pa{ESC}ss"));
+    r.sources.push(SourceReport {
+        id: "leakcheck-pro".into(),
+        requirement: "key:leakcheck".into(),
+        outcome: Outcome::Error {
+            message: format!("server said {ESC}[8mhidden"),
+        },
+        elapsed_ms: 1,
+    });
+    r
+}
+
+#[test]
+fn renderers_neutralize_escape_sequences_from_sources() {
+    let r = report_with_escape_sequences();
+    let outputs = [
+        (
+            "terminal",
+            report::terminal::render(
+                &r,
+                &report::terminal::Style {
+                    color: false,
+                    reveal: false,
+                },
+            ),
+        ),
+        (
+            "terminal --reveal",
+            report::terminal::render(
+                &r,
+                &report::terminal::Style {
+                    color: false,
+                    reveal: true,
+                },
+            ),
+        ),
+        ("markdown", report::markdown::render(&r, true)),
+        ("html", report::html::render(&r, true)),
+    ];
+    for (name, out) in outputs {
+        assert!(!out.contains(ESC), "raw ESC reached the {name} output");
+        assert!(!out.contains('\u{7}'), "raw BEL reached the {name} output");
+        assert!(
+            !out.contains(RLO),
+            "bidi override reached the {name} output"
+        );
+        // Neutralized, not silently dropped: the reader can see it was there.
+        assert!(out.contains("\\u{1b}"), "no visible trace in {name}");
+    }
+}
+
+#[test]
+fn revealed_passwords_with_control_characters_stay_exact_but_inert() {
+    let r = report_with_escape_sequences();
+    let out = report::terminal::render(
+        &r,
+        &report::terminal::Style {
+            color: false,
+            reveal: true,
+        },
+    );
+    assert!(
+        out.contains("pa\\u{1b}ss"),
+        "revealed value not shown escaped"
+    );
+}
+
+#[test]
+fn json_keeps_exact_values_for_machines() {
+    // JSON is data, not display: serde escapes control characters itself,
+    // and consumers need the real value.
+    let r = report_with_escape_sequences();
+    let out = report::json::render(&r, false).unwrap();
+    assert!(!out.contains(ESC));
+    assert!(out.contains("\\u001b"), "serde escaping expected");
 }

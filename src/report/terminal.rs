@@ -27,6 +27,9 @@ macro_rules! paint {
 }
 
 pub fn render(report: &Report, style: &Style) -> String {
+    // Everything printed below came from remote services; neutralize escape
+    // sequences before any of it reaches the terminal.
+    let report = &super::sanitized(report);
     let mut out = String::new();
     header(&mut out, report, style);
     summary(&mut out, report, style);
