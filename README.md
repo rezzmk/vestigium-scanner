@@ -123,6 +123,59 @@ masked credentials, supporting findings and source coverage.
 Every format masks credentials unless `--reveal` is given, and `-o` writes the
 file owner-only (0600).
 
+## Tracking exposure over time
+
+Scan a list of addresses you own, then compare against the previous run:
+
+```
+vestigium batch team.txt --out-dir scans/2026-12-15 --format markdown
+vestigium diff scans/2026-12-01 scans/2026-12-15
+```
+
+`team.txt` has one address per line; blank lines and `#` comments are
+ignored. `batch` writes `<address>.json` (masked, the input for `diff`) and
+optionally a second format per address, into a 0700 directory. It also prints
+a one-line summary per address.
+
+`diff` takes two reports or two `batch` directories and lists what appeared
+and what is no longer reported. An address that is new to the later
+directory counts as entirely new exposure. Exit codes are built for
+automation:
+
+| Code | Meaning |
+|---|---|
+| 0 | nothing new (per `--fail-on`) |
+| 1 | new exposure: `--fail-on any` (default), `breach` or `credential` |
+| 2 | error: unreadable report, schema mismatch, different addresses |
+
+`diff` also warns when a source that answered last time did not answer this
+time. In that case "no change" is weaker evidence than it looks.
+
+A scheduled GitHub Actions job could look like the one below. It keeps the
+previous scans in the Actions cache. Anyone with read access to the
+repository can read that cache, and the reports describe real exposure, so
+keep the repository private and pass API keys as secrets (`VESTIGIUM_*_KEY`).
+
+```yaml
+on:
+  schedule: [{ cron: "0 6 * * 1" }]
+jobs:
+  exposure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install --locked --git https://github.com/rezzmk/vestigium-scanner
+      - uses: actions/cache/restore@v4        # last run's scans
+        with: { path: scans, key: "scans-${{ github.run_id }}", restore-keys: scans- }
+      - run: |
+          [ -d scans ] && mv scans previous
+          vestigium batch team.txt --out-dir scans --free-only
+          if [ -d previous ]; then vestigium diff previous scans; fi
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: scans, key: "scans-${{ github.run_id }}" }
+```
+
 ## Seeing what you disclose before you disclose it
 
 ```

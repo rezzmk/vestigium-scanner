@@ -359,3 +359,13 @@ fn sarif_is_well_formed_2_1_0() {
         assert!(results.iter().any(|r| r["ruleId"] == id), "{id} missing");
     }
 }
+
+#[test]
+fn json_report_round_trips() {
+    // `diff` reads what `--format json` writes; empty collections are omitted
+    // on output and must default on input.
+    let r = report_with_a_password();
+    let json = report::json::render(&r, false).unwrap();
+    let back: Report = serde_json::from_str(&json).expect("JSON report must parse back");
+    assert_eq!(back.findings.len(), r.findings.len());
+}

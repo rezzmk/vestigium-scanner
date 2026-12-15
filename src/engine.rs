@@ -163,7 +163,7 @@ pub async fn scan(ctx: Arc<Ctx>, target: &Target, opts: &ScanOptions) -> Report 
     let timeline = crate::correlate::build_timeline(&findings, &catalogue);
 
     Report {
-        schema_version: 1,
+        schema_version: crate::model::SCHEMA_VERSION,
         tool: format!("vestigium {}", env!("CARGO_PKG_VERSION")),
         generated_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         target: target.info(),
