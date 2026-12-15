@@ -86,10 +86,10 @@ fn summary(out: &mut String, report: &Report, style: &Style) {
         out.push_str(&paint!(style, msg, green));
         out.push('\n');
     } else {
-        let corroborated = report.timeline.iter().filter(|b| b.seen_by.len() >= 2).count();
+        let corroborated = report.timeline.iter().filter(|b| b.provider_count() >= 2).count();
         let verified = report.timeline.iter().filter(|b| b.in_hibp_catalogue).count();
         let line = format!(
-            "{} distinct breaches ({} corroborated by 2+ sources, {} confirmed in the HIBP catalogue)",
+            "{} distinct breaches ({} corroborated by 2+ providers, {} confirmed in the HIBP catalogue)",
             breaches, corroborated, verified
         );
         out.push_str(&paint!(style, line, red));

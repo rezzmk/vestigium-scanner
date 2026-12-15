@@ -240,6 +240,19 @@ pub struct Breach {
     pub description: Option<String>,
 }
 
+impl Breach {
+    /// Distinct providers that named this breach. `seen_by` lists source ids,
+    /// and two ids can share a provider; only independent providers count as
+    /// corroboration.
+    pub fn provider_count(&self) -> usize {
+        self.seen_by
+            .iter()
+            .map(|id| crate::sources::provider_of(id))
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TargetInfo {
     pub input: String,

@@ -235,6 +235,10 @@ impl Source for LeakCheckPro {
         "leakcheck-pro"
     }
 
+    fn provider(&self) -> &'static str {
+        "leakcheck"
+    }
+
     fn description(&self) -> &'static str {
         "full breach records including passwords, attributed per breach"
     }

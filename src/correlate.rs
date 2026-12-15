@@ -104,7 +104,7 @@ pub fn build_timeline(findings: &[Finding], catalogue: &Catalogue) -> Vec<Breach
 
     for b in &mut deduped {
         // Independent corroboration raises confidence regardless of catalogue.
-        if b.seen_by.len() >= 2 {
+        if b.provider_count() >= 2 {
             b.confidence = Confidence::High;
         }
     }
@@ -274,6 +274,22 @@ mod tests {
         assert_eq!(b.confidence, Confidence::High, "two sources corroborate");
         assert_eq!(b.date.as_deref(), Some("2015-10"), "keeps the specific date");
         assert!(b.data_classes.contains("Passwords"));
+    }
+
+    #[test]
+    fn two_tiers_of_one_provider_are_not_corroboration() {
+        let findings = vec![
+            Finding::new("leakcheck", Category::Breach, "Mpgh.net")
+                .confidence(Confidence::Medium),
+            Finding::new("leakcheck-pro", Category::Breach, "Mpgh.net")
+                .confidence(Confidence::Medium),
+        ];
+        let timeline = build_timeline(&findings, &Catalogue::default());
+        assert_eq!(timeline.len(), 1);
+        let b = &timeline[0];
+        assert_eq!(b.seen_by.len(), 2, "both source ids are still listed");
+        assert_eq!(b.provider_count(), 1);
+        assert_eq!(b.confidence, Confidence::Medium, "one provider is one witness");
     }
 
     #[test]

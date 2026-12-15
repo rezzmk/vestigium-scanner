@@ -81,6 +81,13 @@ pub trait Source: Send + Sync {
     /// One line on what this source is.
     fn description(&self) -> &'static str;
 
+    /// The organization whose data this source returns. Two sources backed by
+    /// the same provider (LeakCheck's public and Pro tiers) are one witness,
+    /// not two, so corroboration counts providers rather than source ids.
+    fn provider(&self) -> &'static str {
+        self.id()
+    }
+
     fn requirement(&self) -> Requirement {
         Requirement::Free
     }
@@ -96,6 +103,15 @@ pub trait Source: Send + Sync {
     }
 
     async fn probe(&self, ctx: &Ctx, target: &Target) -> Result<Vec<Finding>, ProbeError>;
+}
+
+/// The provider behind a source id; unknown ids are their own provider.
+pub fn provider_of(id: &str) -> String {
+    registry()
+        .iter()
+        .find(|s| s.id() == id)
+        .map(|s| s.provider().to_string())
+        .unwrap_or_else(|| id.to_string())
 }
 
 /// Every source the binary knows about, in report order.
