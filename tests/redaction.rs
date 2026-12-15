@@ -326,6 +326,14 @@ fn markdown_escapes_table_breaking_characters() {
     let unescaped = row.matches('|').count() - row.matches("\\|").count();
     assert_eq!(unescaped, 6, "title broke the table: {row}");
     assert!(!out.contains("<script>"));
+    assert!(
+        !out.contains("<javascript:"),
+        "non-web URL rendered as a Markdown autolink"
+    );
+    assert!(
+        out.contains("`javascript:alert(1)`"),
+        "URL should still be shown, inert"
+    );
 }
 
 #[test]

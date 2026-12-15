@@ -59,6 +59,13 @@ pub fn supporting_findings(report: &Report) -> Vec<(Category, Vec<&Finding>)> {
     .collect()
 }
 
+/// Only http(s) URLs are rendered as links; anything else (`javascript:`,
+/// `data:`, `file:`) could run or open something when clicked.
+pub fn is_web_url(u: &str) -> bool {
+    let l = u.trim_start().to_ascii_lowercase();
+    l.starts_with("https://") || l.starts_with("http://")
+}
+
 /// `extra` entries meant for a reader, skipping machine tags.
 pub fn visible_extras(f: &Finding) -> impl Iterator<Item = (&String, &String)> {
     f.extra

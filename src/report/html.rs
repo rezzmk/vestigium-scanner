@@ -5,7 +5,9 @@ use crate::model::{Category, Report};
 use crate::redact;
 use crate::remediate::{self, Severity};
 
-use super::{filtered_count, ledger, outcome_text, supporting_findings, visible_extras};
+use super::{
+    filtered_count, is_web_url, ledger, outcome_text, supporting_findings, visible_extras,
+};
 
 const STYLE: &str = r#"
 :root { color-scheme: light dark; --fg:#1d1d1f; --muted:#6e6e73; --bg:#fff; --card:#f5f5f7; --line:#d2d2d7;
@@ -191,11 +193,6 @@ pub fn render(report: &Report, reveal: bool) -> String {
          coverage, not a clean result.</p>\n</main>\n</body>\n</html>\n",
     );
     o
-}
-
-fn is_web_url(u: &str) -> bool {
-    let l = u.trim_start().to_ascii_lowercase();
-    l.starts_with("https://") || l.starts_with("http://")
 }
 
 pub fn esc(s: &str) -> String {
