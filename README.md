@@ -48,7 +48,7 @@ cargo build --release      # ./target/release/vestigium, no runtime deps
 | `leakcheck` | nothing | breach names and exposed data categories (no values) |
 | `gravatar` | nothing | real name, location, self-declared linked accounts |
 | `github` | nothing (token raises limits) | accounts and commits bearing the address |
-| `dns` | nothing | MX provider, SPF/DMARC posture, disposable/role checks |
+| `dns` | nothing | MX provider, SPF/DMARC, MTA-STS, TLS-RPT, DKIM and BIMI posture, disposable/role checks |
 | `wmn` | nothing, `--deep` | where the derived username is registered, ~670 sites |
 | `hibp` | key | authoritative breaches, pastes, stealer logs |
 | `leakcheck-pro` | key | full records including passwords, attributed per breach |

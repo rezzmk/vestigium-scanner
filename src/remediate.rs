@@ -210,6 +210,42 @@ pub fn rules() -> Vec<Remediation> {
                 "Reach services through bookmarks, not links in unexpected emails.",
             ],
         ),
+        rule(
+            "VEST013",
+            "mta-sts-not-enforced",
+            Severity::Low,
+            "Enforce TLS for inbound mail with MTA-STS",
+            "Without an enforcing MTA-STS policy, an attacker on the network path can \
+             strip STARTTLS and read or alter mail sent to this domain.",
+            vec![
+                "Serve a policy at `https://mta-sts.<domain>/.well-known/mta-sts.txt` \
+                 listing your MX hosts, starting in `mode: testing`.",
+                "Publish `_mta-sts.<domain>` TXT `v=STSv1; id=<serial>`.",
+                "Once TLS-RPT reports are clean, switch to `mode: enforce`.",
+            ],
+        ),
+        rule(
+            "VEST014",
+            "no-tls-rpt",
+            Severity::Low,
+            "Publish TLS-RPT to hear about delivery failures",
+            "TLS-RPT makes senders report TLS failures delivering to this domain, \
+             which is how a downgrade attack or broken MTA-STS gets noticed.",
+            vec!["Publish `_smtp._tls.<domain>` TXT `v=TLSRPTv1; rua=mailto:<reports address>`."],
+        ),
+        rule(
+            "VEST015",
+            "dkim-not-found",
+            Severity::Low,
+            "Confirm outgoing mail is DKIM-signed",
+            "No DKIM key was found under the common selectors. This is inconclusive, \
+             since selectors cannot be listed, but unsigned mail weakens DMARC.",
+            vec![
+                "Check a sent message's `DKIM-Signature` header for its `s=` selector.",
+                "If there is none, turn on DKIM signing with your mail provider and \
+                 publish its key.",
+            ],
+        ),
     ]
 }
 
@@ -324,6 +360,9 @@ fn evidence_for(id: &str, report: &Report) -> Vec<Evidence> {
         "VEST009" => breaches_with(report, &["phone numbers"]),
         "VEST010" => dns_check(report, "spf", |v| v == "absent"),
         "VEST011" => dns_check(report, "dmarc", |v| v == "absent" || v == "none"),
+        "VEST013" => dns_check(report, "mta_sts", |v| v != "enforce"),
+        "VEST014" => dns_check(report, "tls_rpt", |v| v == "absent"),
+        "VEST015" => dns_check(report, "dkim", |v| v == "not_found"),
         "VEST012" => {
             let n = report.timeline.len();
             if n == 0 {
@@ -364,9 +403,12 @@ fn breach_evidence(b: &Breach) -> Evidence {
     }
 }
 
+/// Domain-posture evidence. Skipped for consumer mail domains: a Gmail user
+/// cannot change gmail.com's DMARC, so telling them to would be noise.
 fn dns_check(report: &Report, key: &str, fires: impl Fn(&str) -> bool) -> Vec<Evidence> {
     report
         .findings_in(Category::Infrastructure)
+        .filter(|f| !f.extra.contains_key("consumer_domain"))
         .filter_map(|f| {
             let v = f.extra.get(key)?;
             fires(v).then(|| Evidence {
@@ -485,5 +527,34 @@ mod tests {
                 .extra("dmarc", "none"),
         );
         assert_eq!(ids(&r), vec!["VEST011"]);
+    }
+
+    #[test]
+    fn consumer_domains_get_no_domain_advice() {
+        let mut r = empty_report();
+        r.findings.push(
+            Finding::new("dns", Category::Infrastructure, "anything")
+                .extra("spf", "present")
+                .extra("dmarc", "none")
+                .extra("mta_sts", "absent")
+                .extra("consumer_domain", "true"),
+        );
+        assert!(plan(&r).is_empty(), "the user cannot fix gmail.com's DNS");
+    }
+
+    #[test]
+    fn transport_rules_fire_on_missing_hardening() {
+        let mut r = empty_report();
+        r.findings.push(
+            Finding::new(
+                "dns",
+                Category::Infrastructure,
+                "Mail transport not hardened",
+            )
+            .extra("mta_sts", "testing")
+            .extra("tls_rpt", "absent")
+            .extra("dkim", "not_found"),
+        );
+        assert_eq!(ids(&r), vec!["VEST013", "VEST014", "VEST015"]);
     }
 }
