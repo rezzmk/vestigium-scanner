@@ -1,0 +1,37 @@
+[package]
+name = "vestigium"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+async-trait = "0.1.92"
+chrono = "0.4.46"
+clap = { version = "4.6.10", features = ["derive"] }
+directories = "6.0.0"
+flate2 = "1.1.11"
+futures = "0.3.34"
+hex = "0.4.3"
+hickory-resolver = "0.25.2"
+md-5 = "0.10"
+memchr = "2.8.4"
+owo-colors = "4.4.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json", "charset", "http2"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha1 = "0.10"
+sha2 = "0.10"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "fs", "time", "sync"] }
+toml = "1.2.3"
+urlencoding = "2.1.3"
+
+[dev-dependencies]
+wiremock = "=0.6.2"
+
+[lib]
+name = "vestigium"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vestigium"
+path = "src/main.rs"
