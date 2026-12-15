@@ -103,7 +103,12 @@ impl Source for LeakCheckPublic {
             // that must not be reported as "this address is clean".
             Response::NotFound { error, .. } if error == "Not found" => return Ok(Vec::new()),
             Response::NotFound { error, .. } => return Err(ProbeError::Other(error)),
-            Response::Found { found, fields, sources, .. } => (found, fields, sources),
+            Response::Found {
+                found,
+                fields,
+                sources,
+                ..
+            } => (found, fields, sources),
         };
 
         let mut findings = Vec::new();
@@ -120,8 +125,10 @@ impl Source for LeakCheckPublic {
         }
 
         if !fields.is_empty() {
-            let mut classes: Vec<String> =
-                fields.iter().map(|f| humanize_field(f).to_string()).collect();
+            let mut classes: Vec<String> = fields
+                .iter()
+                .map(|f| humanize_field(f).to_string())
+                .collect();
             classes.sort();
             classes.dedup();
 
@@ -163,7 +170,12 @@ mod tests {
         let body = r#"{"success":true,"found":2,"fields":["password","ip"],
             "sources":[{"name":"Canva.com","date":"2019-05"},{"name":"Stealer Logs","date":""}]}"#;
         match serde_json::from_str::<Response>(body).unwrap() {
-            Response::Found { found, fields, sources, .. } => {
+            Response::Found {
+                found,
+                fields,
+                sources,
+                ..
+            } => {
                 assert_eq!(found, 2);
                 assert_eq!(fields.len(), 2);
                 assert_eq!(sources[1].date, "");
@@ -235,6 +247,10 @@ impl Source for LeakCheckPro {
         "leakcheck-pro"
     }
 
+    fn provider(&self) -> &'static str {
+        "leakcheck"
+    }
+
     fn description(&self) -> &'static str {
         "full breach records including passwords, attributed per breach"
     }
@@ -258,9 +274,10 @@ impl Source for LeakCheckPro {
             "https://leakcheck.io/api/v2/query/{}",
             urlencoding::encode(&target.email)
         );
+        // Never cache: these bodies contain cleartext credentials.
         let Some(r): Option<ProResponse> = ctx
             .http
-            .get_json(&url, &[("x-api-key", key)], None)
+            .get_json_uncached(&url, &[("x-api-key", key)])
             .await?
         else {
             return Ok(Vec::new());
@@ -286,7 +303,11 @@ impl Source for LeakCheckPro {
                 None => (String::from("unnamed dataset"), String::new(), true, false),
             };
 
-            let confidence = if unverified { Confidence::Medium } else { Confidence::High };
+            let confidence = if unverified {
+                Confidence::Medium
+            } else {
+                Confidence::High
+            };
 
             let mut classes: Vec<String> = rec
                 .fields

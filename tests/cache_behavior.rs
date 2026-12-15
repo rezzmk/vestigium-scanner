@@ -53,7 +53,10 @@ async fn disabled_read_cache_always_refetches() {
 
     let url = format!("{}/fresh", server.uri());
     for _ in 0..2 {
-        assert!(matches!(http.get(&url, &[], None).await, Ok(Fetched::Body(_))));
+        assert!(matches!(
+            http.get(&url, &[], None).await,
+            Ok(Fetched::Body(_))
+        ));
     }
 }
 
@@ -64,12 +67,18 @@ fn expired_entries_are_not_served() {
 
     // Still fresh under a generous TTL...
     assert_eq!(
-        cache.get_with_ttl("GET https://example.com/ttl", 3600).as_deref(),
+        cache
+            .get_with_ttl("GET https://example.com/ttl", 3600)
+            .as_deref(),
         Some("body")
     );
     // ...and gone under a zero TTL, which is how --no-cache-like behaviour and
     // reference-data expiry are both expressed.
-    assert!(cache.get_with_ttl("GET https://example.com/ttl", 0).is_none());
+    assert!(
+        cache
+            .get_with_ttl("GET https://example.com/ttl", 0)
+            .is_none()
+    );
 }
 
 #[test]
@@ -94,4 +103,48 @@ fn cached_bodies_are_not_world_readable() {
         }
     }
     assert!(checked, "no cache file was written to check");
+}
+
+#[tokio::test]
+async fn uncached_requests_never_touch_the_disk_cache() {
+    let server = MockServer::start().await;
+    // A response shaped like a credential-bearing record. expect(2) proves the
+    // second call was not served from cache either.
+    let secret = "hunter2-cleartext-marker-7f3a";
+    Mock::given(method("GET"))
+        .and(path("/creds"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(format!(r#"{{"result":[{{"password":"{secret}"}}]}}"#)),
+        )
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let http = Http::new(
+        "vestigium-test".into(),
+        Cache::new(3600, true),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+
+    let url = format!("{}/creds", server.uri());
+    for _ in 0..2 {
+        let body: Option<serde_json::Value> = http.get_json_uncached(&url, &[]).await.unwrap();
+        assert!(body.is_some());
+    }
+
+    // Nothing under the request's key, and the marker in no cache file at all.
+    let cache = Cache::new(3600, true);
+    assert!(cache.get(&format!("GET {url}")).is_none());
+    if let Some(dir) = cache.dir() {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let contents = std::fs::read_to_string(entry.path()).unwrap_or_default();
+            assert!(
+                !contents.contains(secret),
+                "cleartext credential written to {}",
+                entry.path().display()
+            );
+        }
+    }
 }

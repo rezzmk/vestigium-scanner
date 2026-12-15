@@ -30,7 +30,10 @@ pub struct LocalCorpus;
 struct Hit {
     file: PathBuf,
     password: Option<String>,
-    raw: String,
+    /// 1-based line number. The line itself is never kept: when no password
+    /// can be extracted it may still hold phones, addresses or hashes, and it
+    /// would reach the report and JSON unmasked.
+    line: u64,
 }
 
 #[async_trait]
@@ -65,42 +68,38 @@ impl Source for LocalCorpus {
             .map_err(|e| ProbeError::Other(format!("local scan panicked: {e}")))?
             .map_err(ProbeError::Other)?;
 
-        let mut findings = Vec::new();
-        for hit in hits {
-            let label = hit
-                .file
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| hit.file.display().to_string());
+        Ok(hits.into_iter().map(|h| to_finding(self.id(), h)).collect())
+    }
+}
 
-            match hit.password {
-                Some(pw) => findings.push(
-                    Finding::new(
-                        self.id(),
-                        Category::Credential,
-                        format!("Password in local corpus ({label})"),
-                    )
-                    .confidence(Confidence::High)
-                    .extra("file", hit.file.display().to_string())
-                    .credential(Credential {
-                        value: Some(pw),
-                        ..Default::default()
-                    }),
-                ),
-                None => findings.push(
-                    Finding::new(
-                        self.id(),
-                        Category::Breach,
-                        format!("Appears in local corpus ({label})"),
-                    )
-                    .detail(truncate_line(&hit.raw))
-                    .confidence(Confidence::High)
-                    .extra("file", hit.file.display().to_string()),
-                ),
-            }
-        }
+fn to_finding(source: &str, hit: Hit) -> Finding {
+    let label = hit
+        .file
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| hit.file.display().to_string());
+    let location = format!("{}:{}", hit.file.display(), hit.line);
 
-        Ok(findings)
+    match hit.password {
+        Some(pw) => Finding::new(
+            source,
+            Category::Credential,
+            format!("Password in local corpus ({label})"),
+        )
+        .confidence(Confidence::High)
+        .extra("file", location)
+        .credential(Credential {
+            value: Some(pw),
+            ..Default::default()
+        }),
+        None => Finding::new(
+            source,
+            Category::Breach,
+            format!("Appears in local corpus ({label})"),
+        )
+        .detail(location.clone())
+        .confidence(Confidence::High)
+        .extra("file", location),
     }
 }
 
@@ -118,7 +117,12 @@ fn scan_dirs(dirs: &[PathBuf], needle: &str, alt: Option<&str>) -> Result<Vec<Hi
     Ok(hits)
 }
 
-fn collect(path: &Path, needle: &str, alt: Option<&str>, hits: &mut Vec<Hit>) -> Result<(), String> {
+fn collect(
+    path: &Path,
+    needle: &str,
+    alt: Option<&str>,
+    hits: &mut Vec<Hit>,
+) -> Result<(), String> {
     if hits.len() >= MAX_HITS {
         return Ok(());
     }
@@ -151,6 +155,7 @@ fn collect(path: &Path, needle: &str, alt: Option<&str>, hits: &mut Vec<Hit>) ->
     // per line instead of failing the whole file.
     let mut reader = BufReader::with_capacity(1 << 16, reader);
     let mut buf = Vec::with_capacity(256);
+    let mut line_no: u64 = 0;
     loop {
         buf.clear();
         match reader.read_until(b'\n', &mut buf) {
@@ -158,22 +163,26 @@ fn collect(path: &Path, needle: &str, alt: Option<&str>, hits: &mut Vec<Hit>) ->
             Ok(_) => {}
             Err(_) => break,
         }
+        line_no += 1;
 
         let lowered: Vec<u8> = buf.to_ascii_lowercase();
         let matched = finder.find(&lowered).is_some()
-            || alt_finder.as_ref().is_some_and(|f| f.find(&lowered).is_some());
+            || alt_finder
+                .as_ref()
+                .is_some_and(|f| f.find(&lowered).is_some());
         if !matched {
             continue;
         }
 
-        let line = String::from_utf8_lossy(&buf).trim().to_string();
+        let line = String::from_utf8_lossy(&buf);
+        let line = line.trim();
         if line.is_empty() {
             continue;
         }
         hits.push(Hit {
             file: path.to_path_buf(),
-            password: extract_password(&line, needle, alt),
-            raw: line,
+            password: extract_password(line, needle, alt),
+            line: line_no,
         });
         if hits.len() >= MAX_HITS {
             break;
@@ -220,15 +229,6 @@ fn extract_password(line: &str, needle: &str, alt: Option<&str>) -> Option<Strin
         .trim();
 
     (!value.is_empty()).then(|| value.to_string())
-}
-
-fn truncate_line(line: &str) -> String {
-    let cleaned: String = line.chars().take(160).collect();
-    if line.chars().count() > 160 {
-        format!("{cleaned}…")
-    } else {
-        cleaned
-    }
 }
 
 #[cfg(test)]
@@ -300,7 +300,10 @@ mod tests {
         let passwords: Vec<String> = hits.iter().filter_map(|h| h.password.clone()).collect();
 
         assert!(passwords.contains(&"hunter2".to_string()));
-        assert!(passwords.contains(&"second".to_string()), "gzip not scanned");
+        assert!(
+            passwords.contains(&"second".to_string()),
+            "gzip not scanned"
+        );
         assert!(!passwords.contains(&"nope".to_string()), "binary scanned");
         assert_eq!(hits.len(), 2, "unrelated address matched");
 
@@ -308,8 +311,40 @@ mod tests {
     }
 
     #[test]
+    fn passwordless_hits_report_location_not_content() {
+        let dir = std::env::temp_dir().join(format!("vestigium-test-raw-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        // The address is mid-line, so no password is extracted, but the line
+        // still carries data that must never reach the report.
+        std::fs::write(
+            dir.join("dump.csv"),
+            "header\n+1-555-0142 marcos@example.com 12 Secret Street\n",
+        )
+        .unwrap();
+
+        let hits = scan_dirs(&[dir.clone()], EMAIL, None).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].password.is_none());
+
+        let finding = to_finding("local", hits.into_iter().next().unwrap());
+        let json = serde_json::to_string(&finding).unwrap();
+        for leaked in ["555-0142", "Secret Street"] {
+            assert!(
+                !json.contains(leaked),
+                "raw dump content in finding: {json}"
+            );
+        }
+        assert!(finding.detail.as_deref().unwrap().ends_with("dump.csv:2"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn missing_directory_is_an_error_not_silence() {
         let err = scan_dirs(&[PathBuf::from("/nonexistent-vestigium")], EMAIL, None);
-        assert!(err.is_err(), "a bad --local-dir must not look like 'no hits'");
+        assert!(
+            err.is_err(),
+            "a bad --local-dir must not look like 'no hits'"
+        );
     }
 }

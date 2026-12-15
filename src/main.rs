@@ -1,4 +1,3 @@
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,8 +32,16 @@ async fn check(args: CheckArgs) -> Result<()> {
     let color = !args.no_color && std::env::var_os("NO_COLOR").is_none();
 
     let opts = ScanOptions {
-        only: args.only.iter().map(|s| s.trim().to_ascii_lowercase()).collect(),
-        skip: args.skip.iter().map(|s| s.trim().to_ascii_lowercase()).collect(),
+        only: args
+            .only
+            .iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .collect(),
+        skip: args
+            .skip
+            .iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .collect(),
         free_only: args.free_only,
         deep: args.deep,
         per_source_timeout: Duration::from_secs(args.timeout),
@@ -70,7 +77,10 @@ async fn check(args: CheckArgs) -> Result<()> {
     if args.json {
         println!("{}", report::json::render(&report, args.reveal)?);
     } else {
-        let style = report::terminal::Style { color, reveal: args.reveal };
+        let style = report::terminal::Style {
+            color,
+            reveal: args.reveal,
+        };
         print!("{}", report::terminal::render(&report, &style));
     }
 
@@ -96,7 +106,9 @@ fn dry_run(ctx: &Ctx, target: &Target, opts: &ScanOptions, color: bool) -> Resul
 
     println!(
         "{}",
-        paint(format!("Dry run for {}", target.email), |s| s.bold().to_string())
+        paint(format!("Dry run for {}", target.email), |s| s
+            .bold()
+            .to_string())
     );
     println!(
         "{}",
@@ -116,7 +128,10 @@ fn dry_run(ctx: &Ctx, target: &Target, opts: &ScanOptions, color: bool) -> Resul
     println!("    sha1         {}", target.sha1);
     println!("    sha256       {}", target.sha256);
     if opts.deep {
-        println!("    usernames    {}", target.username_candidates().join(", "));
+        println!(
+            "    usernames    {}",
+            target.username_candidates().join(", ")
+        );
     }
     println!();
 
@@ -138,22 +153,25 @@ fn dry_run(ctx: &Ctx, target: &Target, opts: &ScanOptions, color: bool) -> Resul
                     "  {} {:<14} {}",
                     paint(String::from("–"), |s| s.dimmed().to_string()),
                     src.id(),
-                    paint(format!("will not run: {reason}"), |s| s.dimmed().to_string())
+                    paint(format!("will not run: {reason}"), |s| s
+                        .dimmed()
+                        .to_string())
                 );
             }
         }
     }
 
     println!();
-    println!(
-        "  {will_run} source(s) would be contacted. Each one logs the query on its own side."
-    );
+    println!("  {will_run} source(s) would be contacted. Each one logs the query on its own side.");
     Ok(())
 }
 
 fn list_sources() -> Result<()> {
     let config = Config::load()?;
-    println!("{:<14} {:<16} {:<11} DESCRIPTION", "SOURCE", "REQUIREMENT", "STATUS");
+    println!(
+        "{:<14} {:<16} {:<11} DESCRIPTION",
+        "SOURCE", "REQUIREMENT", "STATUS"
+    );
     for src in registry() {
         let req = src.requirement();
         let status = match &req {
@@ -171,7 +189,13 @@ fn list_sources() -> Result<()> {
         if src.deep_only() {
             desc.push_str(" [--deep]");
         }
-        println!("{:<14} {:<16} {:<11} {}", src.id(), req.label(), status, desc);
+        println!(
+            "{:<14} {:<16} {:<11} {}",
+            src.id(),
+            req.label(),
+            status,
+            desc
+        );
     }
     Ok(())
 }
@@ -190,7 +214,10 @@ fn show_config() -> Result<()> {
     let cache = Cache::new(config.cache_ttl_secs, true);
     println!(
         "cache dir     {}",
-        cache.dir().map(|p| p.display().to_string()).unwrap_or_else(|| "disabled".into())
+        cache
+            .dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "disabled".into())
     );
     println!("cache ttl     {}s", config.cache_ttl_secs);
     println!("user agent    {}", config.user_agent);

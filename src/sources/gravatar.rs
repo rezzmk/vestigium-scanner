@@ -97,7 +97,11 @@ impl Source for Gravatar {
 
         let display = [
             entry.display_name.as_str(),
-            entry.name.as_ref().map(|n| n.formatted.as_str()).unwrap_or(""),
+            entry
+                .name
+                .as_ref()
+                .map(|n| n.formatted.as_str())
+                .unwrap_or(""),
             entry.preferred_username.as_str(),
         ]
         .into_iter()
@@ -111,7 +115,10 @@ impl Source for Gravatar {
             format!("Gravatar profile: {display}"),
         )
         .confidence(Confidence::High)
-        .extra("avatar", format!("https://www.gravatar.com/avatar/{}", target.md5));
+        .extra(
+            "avatar",
+            format!("https://www.gravatar.com/avatar/{}", target.md5),
+        );
 
         if !entry.profile_url.is_empty() {
             f = f.url(&entry.profile_url);
@@ -149,7 +156,9 @@ impl Source for Gravatar {
             if !a.url.is_empty() {
                 af = af.url(&a.url);
             }
-            if a.verified.is_some_and(|v| v == serde_json::Value::Bool(true) || v == "true") {
+            if a.verified
+                .is_some_and(|v| v == serde_json::Value::Bool(true) || v == "true")
+            {
                 af = af.extra("verified", "true");
             }
             findings.push(af);
@@ -159,7 +168,11 @@ impl Source for Gravatar {
             if l.value.is_empty() {
                 continue;
             }
-            let title = if l.title.is_empty() { "Linked site".to_string() } else { l.title };
+            let title = if l.title.is_empty() {
+                "Linked site".to_string()
+            } else {
+                l.title
+            };
             findings.push(
                 Finding::new(self.id(), Category::Profile, title)
                     .url(&l.value)

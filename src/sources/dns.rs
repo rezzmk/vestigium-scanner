@@ -45,11 +45,26 @@ const PROVIDERS: &[(&str, &str)] = &[
 /// A small set of the most common disposable-mail domains. Not exhaustive —
 /// it flags the obvious cases rather than pretending to be authoritative.
 const DISPOSABLE: &[&str] = &[
-    "mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com",
-    "temp-mail.org", "throwawaymail.com", "yopmail.com", "trashmail.com",
-    "sharklasers.com", "getnada.com", "dispostable.com", "maildrop.cc",
-    "fakeinbox.com", "mailnesia.com", "mintemail.com", "spamgourmet.com",
-    "tempinbox.com", "mohmal.com", "emailondeck.com", "burnermail.io",
+    "mailinator.com",
+    "guerrillamail.com",
+    "10minutemail.com",
+    "tempmail.com",
+    "temp-mail.org",
+    "throwawaymail.com",
+    "yopmail.com",
+    "trashmail.com",
+    "sharklasers.com",
+    "getnada.com",
+    "dispostable.com",
+    "maildrop.cc",
+    "fakeinbox.com",
+    "mailnesia.com",
+    "mintemail.com",
+    "spamgourmet.com",
+    "tempinbox.com",
+    "mohmal.com",
+    "emailondeck.com",
+    "burnermail.io",
 ];
 
 #[async_trait]
@@ -113,7 +128,15 @@ impl Source for MailInfrastructure {
             Ok(mx) => {
                 let mut hosts: Vec<(u16, String)> = mx
                     .iter()
-                    .map(|r| (r.preference(), r.exchange().to_string().trim_end_matches('.').to_lowercase()))
+                    .map(|r| {
+                        (
+                            r.preference(),
+                            r.exchange()
+                                .to_string()
+                                .trim_end_matches('.')
+                                .to_lowercase(),
+                        )
+                    })
                     .collect();
                 hosts.sort();
 
@@ -245,10 +268,7 @@ pub fn classify_mx(hosts: &[(u16, String)]) -> MxVerdict {
         .unwrap_or(MxVerdict::Unrecognised)
 }
 
-async fn txt_records(
-    resolver: &Resolver<TokioConnectionProvider>,
-    fqdn: &str,
-) -> Vec<String> {
+async fn txt_records(resolver: &Resolver<TokioConnectionProvider>, fqdn: &str) -> Vec<String> {
     match resolver.lookup(fqdn.to_string(), RecordType::TXT).await {
         Ok(lookup) => lookup
             .iter()
@@ -265,10 +285,8 @@ async fn txt_records(
 
 /// "No records of this type" is an answer, not a failure.
 fn is_no_records(e: &hickory_resolver::ResolveError) -> bool {
-    matches!(
-        e.kind(),
-        hickory_resolver::ResolveErrorKind::Proto(_)
-    ) || e.to_string().contains("no record")
+    matches!(e.kind(), hickory_resolver::ResolveErrorKind::Proto(_))
+        || e.to_string().contains("no record")
         || e.to_string().contains("No records")
 }
 
@@ -304,7 +322,10 @@ mod tests {
         );
         // Lowest preference is listed first but any host may identify it.
         assert_eq!(
-            classify_mx(&mx(&[(5, "mx.selfhosted.example"), (10, "in1-smtp.messagingengine.com")])),
+            classify_mx(&mx(&[
+                (5, "mx.selfhosted.example"),
+                (10, "in1-smtp.messagingengine.com")
+            ])),
             MxVerdict::Provider("Fastmail")
         );
     }
@@ -321,6 +342,9 @@ mod tests {
     fn multiple_hosts_with_one_empty_is_not_a_null_mx() {
         // A null MX is only valid as the sole record; anything else is a
         // misconfiguration, not a declaration.
-        assert_ne!(classify_mx(&mx(&[(0, ""), (10, "mail.example.net")])), MxVerdict::Null);
+        assert_ne!(
+            classify_mx(&mx(&[(0, ""), (10, "mail.example.net")])),
+            MxVerdict::Null
+        );
     }
 }

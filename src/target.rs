@@ -113,18 +113,40 @@ impl Target {
             }
         }
 
-        out.sort();
-        out.dedup();
-        out.retain(|u| u.len() >= 3);
+        // Order is meaningful: the first candidate is the one the --deep sweep
+        // checks, so the full local part must stay first. Dedup in place.
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|u| u.len() >= 3 && seen.insert(u.clone()));
         out
     }
 
     /// Is this a shared/role mailbox rather than a person?
     pub fn role_account(&self) -> Option<&'static str> {
         const ROLES: &[&str] = &[
-            "admin", "administrator", "info", "support", "sales", "contact", "help", "noreply",
-            "no-reply", "postmaster", "webmaster", "hostmaster", "abuse", "security", "billing",
-            "marketing", "hr", "jobs", "careers", "office", "team", "hello", "mail", "root",
+            "admin",
+            "administrator",
+            "info",
+            "support",
+            "sales",
+            "contact",
+            "help",
+            "noreply",
+            "no-reply",
+            "postmaster",
+            "webmaster",
+            "hostmaster",
+            "abuse",
+            "security",
+            "billing",
+            "marketing",
+            "hr",
+            "jobs",
+            "careers",
+            "office",
+            "team",
+            "hello",
+            "mail",
+            "root",
         ];
         let base = canonicalize(&self.local, &self.domain);
         ROLES.iter().find(|r| **r == base).copied()
@@ -200,7 +222,10 @@ mod tests {
         let t = Target::parse("first.last@fastmail.com").unwrap();
         assert_eq!(t.canonical_email, None);
         let t = Target::parse("first.last+tag@fastmail.com").unwrap();
-        assert_eq!(t.canonical_email.as_deref(), Some("first.last@fastmail.com"));
+        assert_eq!(
+            t.canonical_email.as_deref(),
+            Some("first.last@fastmail.com")
+        );
     }
 
     #[test]
@@ -212,8 +237,24 @@ mod tests {
     }
 
     #[test]
+    fn full_local_part_is_the_first_candidate() {
+        let t = Target::parse("john.smith1987@example.com").unwrap();
+        let u = t.username_candidates();
+        assert_eq!(u[0], "john.smith1987");
+        assert!(u.contains(&"john".to_string()));
+        let unique: std::collections::HashSet<_> = u.iter().collect();
+        assert_eq!(unique.len(), u.len(), "duplicate candidates: {u:?}");
+    }
+
+    #[test]
     fn spots_role_accounts() {
-        assert_eq!(Target::parse("admin@acme.com").unwrap().role_account(), Some("admin"));
-        assert_eq!(Target::parse("marcos@acme.com").unwrap().role_account(), None);
+        assert_eq!(
+            Target::parse("admin@acme.com").unwrap().role_account(),
+            Some("admin")
+        );
+        assert_eq!(
+            Target::parse("marcos@acme.com").unwrap().role_account(),
+            None
+        );
     }
 }

@@ -99,14 +99,19 @@ impl Source for DeHashed {
             .http
             .post_json(
                 "https://api.dehashed.com/v2/search",
-                &[("dehashed-api-key", key), ("content-type", "application/json".into())],
+                &[
+                    ("dehashed-api-key", key),
+                    ("content-type", "application/json".into()),
+                ],
                 &body,
                 // Never cache: these bodies contain cleartext credentials.
                 false,
             )
             .await?;
 
-        let Some(resp) = resp else { return Ok(Vec::new()) };
+        let Some(resp) = resp else {
+            return Ok(Vec::new());
+        };
         let entries = resp.entries.unwrap_or_default();
 
         let mut findings = Vec::new();
@@ -183,7 +188,10 @@ impl Source for DeHashed {
                 Finding::new(
                     self.id(),
                     Category::Summary,
-                    format!("{} record(s) matched but returned no usable fields", resp.total),
+                    format!(
+                        "{} record(s) matched but returned no usable fields",
+                        resp.total
+                    ),
                 )
                 .confidence(Confidence::Low),
             );
@@ -250,7 +258,10 @@ mod tests {
     #[test]
     fn one_or_many_normalizes_to_a_vec() {
         assert_eq!(OneOrMany::One("a".into()).into_vec(), vec!["a"]);
-        assert_eq!(OneOrMany::One(String::new()).into_vec(), Vec::<String>::new());
+        assert_eq!(
+            OneOrMany::One(String::new()).into_vec(),
+            Vec::<String>::new()
+        );
         assert_eq!(OneOrMany::Null.into_vec(), Vec::<String>::new());
         assert_eq!(
             OneOrMany::Many(vec!["a".into(), String::new()]).into_vec(),
@@ -261,7 +272,10 @@ mod tests {
     #[test]
     fn identifies_hash_families() {
         assert_eq!(guess_algorithm("$2b$12$abcdefghijklmnopqrstuv"), "bcrypt");
-        assert_eq!(guess_algorithm("5f4dcc3b5aa765d61d8327deb882cf99"), "MD5 or NTLM");
+        assert_eq!(
+            guess_algorithm("5f4dcc3b5aa765d61d8327deb882cf99"),
+            "MD5 or NTLM"
+        );
         assert_eq!(guess_algorithm("a".repeat(40).as_str()), "SHA-1");
         assert_eq!(guess_algorithm("$argon2id$v=19$..."), "argon2");
         // Not hex and not a known prefix: say so rather than guess.

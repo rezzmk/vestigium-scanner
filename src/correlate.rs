@@ -14,9 +14,9 @@ use crate::sources::hibp::Catalogue;
 /// Public suffixes that appear in breach names and carry no meaning for
 /// matching: `Mpgh.net` and `Mpgh` are the same incident.
 const STRIPPABLE_TLDS: &[&str] = &[
-    "com", "net", "org", "io", "co", "ru", "de", "fr", "uk", "br", "in", "gov",
-    "edu", "me", "tv", "cc", "biz", "info", "us", "ca", "au", "nl", "pl", "it",
-    "es", "jp", "cn", "se", "no", "fi", "dk", "ch", "at", "be", "cz", "gr",
+    "com", "net", "org", "io", "co", "ru", "de", "fr", "uk", "br", "in", "gov", "edu", "me", "tv",
+    "cc", "biz", "info", "us", "ca", "au", "nl", "pl", "it", "es", "jp", "cn", "se", "no", "fi",
+    "dk", "ch", "at", "be", "cz", "gr",
 ];
 
 /// Reduce a breach name to a stable join key.
@@ -104,7 +104,7 @@ pub fn build_timeline(findings: &[Finding], catalogue: &Catalogue) -> Vec<Breach
 
     for b in &mut deduped {
         // Independent corroboration raises confidence regardless of catalogue.
-        if b.seen_by.len() >= 2 {
+        if b.provider_count() >= 2 {
             b.confidence = Confidence::High;
         }
     }
@@ -209,7 +209,11 @@ fn absorb(existing: &mut Breach, f: &Finding) {
     }
     // Prefer the title that carries capitalisation, e.g. "MyFitnessPal".
     if f.title.chars().any(|c| c.is_ascii_uppercase())
-        && !existing.title.chars().skip(1).any(|c| c.is_ascii_uppercase())
+        && !existing
+            .title
+            .chars()
+            .skip(1)
+            .any(|c| c.is_ascii_uppercase())
     {
         existing.title = f.title.clone();
     }
@@ -228,7 +232,9 @@ fn strip_html(s: &str) -> String {
             _ => {}
         }
     }
-    out.replace("&quot;", "\"").replace("&amp;", "&").replace("&#39;", "'")
+    out.replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .replace("&#39;", "'")
 }
 
 #[cfg(test)]
@@ -272,8 +278,31 @@ mod tests {
         let b = &timeline[0];
         assert_eq!(b.seen_by.len(), 2);
         assert_eq!(b.confidence, Confidence::High, "two sources corroborate");
-        assert_eq!(b.date.as_deref(), Some("2015-10"), "keeps the specific date");
+        assert_eq!(
+            b.date.as_deref(),
+            Some("2015-10"),
+            "keeps the specific date"
+        );
         assert!(b.data_classes.contains("Passwords"));
+    }
+
+    #[test]
+    fn two_tiers_of_one_provider_are_not_corroboration() {
+        let findings = vec![
+            Finding::new("leakcheck", Category::Breach, "Mpgh.net").confidence(Confidence::Medium),
+            Finding::new("leakcheck-pro", Category::Breach, "Mpgh.net")
+                .confidence(Confidence::Medium),
+        ];
+        let timeline = build_timeline(&findings, &Catalogue::default());
+        assert_eq!(timeline.len(), 1);
+        let b = &timeline[0];
+        assert_eq!(b.seen_by.len(), 2, "both source ids are still listed");
+        assert_eq!(b.provider_count(), 1);
+        assert_eq!(
+            b.confidence,
+            Confidence::Medium,
+            "one provider is one witness"
+        );
     }
 
     #[test]
@@ -295,9 +324,11 @@ mod tests {
         );
         let catalogue = Catalogue { by_key, total: 1 };
 
-        let findings = vec![Finding::new("leakcheck", Category::Breach, "MyFitnessPal.com")
-            .date("2018-03")
-            .confidence(Confidence::Low)];
+        let findings = vec![
+            Finding::new("leakcheck", Category::Breach, "MyFitnessPal.com")
+                .date("2018-03")
+                .confidence(Confidence::Low),
+        ];
         let timeline = build_timeline(&findings, &catalogue);
 
         let b = &timeline[0];
@@ -305,7 +336,10 @@ mod tests {
         assert_eq!(b.date.as_deref(), Some("2018-02-01"), "catalogue date wins");
         assert_eq!(b.records, Some(143_606_147));
         assert_eq!(b.confidence, Confidence::High, "catalogue-verified");
-        assert!(!b.description.as_ref().unwrap().contains('<'), "HTML stripped");
+        assert!(
+            !b.description.as_ref().unwrap().contains('<'),
+            "HTML stripped"
+        );
     }
 
     #[test]
@@ -335,7 +369,11 @@ mod tests {
         ];
         let timeline = build_timeline(&findings, &catalogue);
 
-        assert_eq!(timeline.len(), 1, "domain alias and name alias are one breach");
+        assert_eq!(
+            timeline.len(),
+            1,
+            "domain alias and name alias are one breach"
+        );
         assert_eq!(timeline[0].title, "Manchester Airports Group");
         assert_eq!(timeline[0].seen_by.len(), 2);
     }

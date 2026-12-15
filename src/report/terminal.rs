@@ -49,7 +49,11 @@ fn rule(out: &mut String, title: &str, style: &Style) {
 }
 
 fn header(out: &mut String, report: &Report, style: &Style) {
-    out.push_str(&paint!(style, format!("vestigium · {}", report.target.email), bold));
+    out.push_str(&paint!(
+        style,
+        format!("vestigium · {}", report.target.email),
+        bold
+    ));
     out.push('\n');
     if let Some(c) = &report.target.canonical_email {
         out.push_str(&format!(
@@ -86,10 +90,18 @@ fn summary(out: &mut String, report: &Report, style: &Style) {
         out.push_str(&paint!(style, msg, green));
         out.push('\n');
     } else {
-        let corroborated = report.timeline.iter().filter(|b| b.seen_by.len() >= 2).count();
-        let verified = report.timeline.iter().filter(|b| b.in_hibp_catalogue).count();
+        let corroborated = report
+            .timeline
+            .iter()
+            .filter(|b| b.provider_count() >= 2)
+            .count();
+        let verified = report
+            .timeline
+            .iter()
+            .filter(|b| b.in_hibp_catalogue)
+            .count();
         let line = format!(
-            "{} distinct breaches ({} corroborated by 2+ sources, {} confirmed in the HIBP catalogue)",
+            "{} distinct breaches ({} corroborated by 2+ providers, {} confirmed in the HIBP catalogue)",
             breaches, corroborated, verified
         );
         out.push_str(&paint!(style, line, red));
@@ -117,7 +129,11 @@ fn summary(out: &mut String, report: &Report, style: &Style) {
     }
 
     for f in report.findings_in(Category::Summary) {
-        out.push_str(&format!("\n  {} — {}\n", paint!(style, f.title, bold), f.source));
+        out.push_str(&format!(
+            "\n  {} — {}\n",
+            paint!(style, f.title, bold),
+            f.source
+        ));
         if let Some(d) = &f.detail {
             out.push_str(&format!("    {}\n", wrap(d, 68, "    ")));
         }
@@ -127,7 +143,11 @@ fn summary(out: &mut String, report: &Report, style: &Style) {
     }
 
     for f in report.findings_in(Category::Reputation) {
-        out.push_str(&format!("\n  {} — {}\n", paint!(style, f.title, bold), f.source));
+        out.push_str(&format!(
+            "\n  {} — {}\n",
+            paint!(style, f.title, bold),
+            f.source
+        ));
     }
 }
 
@@ -150,7 +170,11 @@ fn timeline(out: &mut String, report: &Report, style: &Style) {
             paint!(style, b.title, bold)
         ));
         if let Some(r) = b.records {
-            out.push_str(&paint!(style, format!("  ({} accounts)", thousands(r)), dimmed));
+            out.push_str(&paint!(
+                style,
+                format!("  ({} accounts)", thousands(r)),
+                dimmed
+            ));
         }
         if b.sensitive {
             out.push_str(&paint!(style, "  [sensitive]", magenta));
@@ -208,9 +232,15 @@ fn credentials(out: &mut String, report: &Report, style: &Style) {
             out.push_str(&format!("    {}\n", render_cred(c, style.reveal)));
         }
         if let Some(d) = &f.detail {
-            out.push_str(&format!("    {}\n", paint!(style, wrap(d, 66, "    "), dimmed)));
+            out.push_str(&format!(
+                "    {}\n",
+                paint!(style, wrap(d, 66, "    "), dimmed)
+            ));
         }
-        out.push_str(&format!("    {}\n", paint!(style, format!("via {}", f.source), dimmed)));
+        out.push_str(&format!(
+            "    {}\n",
+            paint!(style, format!("via {}", f.source), dimmed)
+        ));
     }
 }
 
@@ -234,7 +264,10 @@ fn category_block(out: &mut String, report: &Report, cat: Category, style: &Styl
         }
         for (k, v) in &f.extra {
             if k != "avatar" {
-                out.push_str(&format!("    {}\n", paint!(style, format!("{k}: {v}"), dimmed)));
+                out.push_str(&format!(
+                    "    {}\n",
+                    paint!(style, format!("{k}: {v}"), dimmed)
+                ));
             }
         }
         out.push_str(&format!(
@@ -252,11 +285,13 @@ fn source_ledger(out: &mut String, report: &Report, style: &Style) {
     rule(out, "sources", style);
     for s in &report.sources {
         let (mark, text) = match &s.outcome {
-            Outcome::Ok { findings } => (
-                paint!(style, "✓", green),
-                format!("{findings} finding(s)"),
+            Outcome::Ok { findings } => {
+                (paint!(style, "✓", green), format!("{findings} finding(s)"))
+            }
+            Outcome::NoData => (
+                paint!(style, "·", dimmed),
+                "no records for this address".into(),
             ),
-            Outcome::NoData => (paint!(style, "·", dimmed), "no records for this address".into()),
             Outcome::Filtered { reason } => {
                 (paint!(style, "–", dimmed), format!("not run: {reason}"))
             }
