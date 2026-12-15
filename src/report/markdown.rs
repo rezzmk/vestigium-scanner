@@ -8,6 +8,7 @@ use crate::remediate::{self, Severity};
 use super::{filtered_count, ledger, outcome_text, supporting_findings, visible_extras};
 
 pub fn render(report: &Report, reveal: bool) -> String {
+    let report = &super::sanitized(report);
     let plan = remediate::plan(report);
     let mut o = String::new();
 

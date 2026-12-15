@@ -660,14 +660,30 @@ mod tests {
     #[test]
     fn only_public_addresses_are_public() {
         for private in [
-            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254",
-            "100.64.0.1", "0.0.0.0", "255.255.255.255", "::1", "fd00::1", "fe80::1",
-            "::ffff:127.0.0.1", "::ffff:169.254.169.254",
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "255.255.255.255",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
         ] {
-            assert!(!is_public(private.parse().unwrap()), "{private} treated as public");
+            assert!(
+                !is_public(private.parse().unwrap()),
+                "{private} treated as public"
+            );
         }
         for public in ["1.1.1.1", "140.82.112.3", "2606:4700:4700::1111"] {
-            assert!(is_public(public.parse().unwrap()), "{public} treated as private");
+            assert!(
+                is_public(public.parse().unwrap()),
+                "{public} treated as private"
+            );
         }
     }
 }

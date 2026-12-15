@@ -33,6 +33,7 @@ th { color:var(--muted); font-weight:600; }
 "#;
 
 pub fn render(report: &Report, reveal: bool) -> String {
+    let report = &super::sanitized(report);
     let plan = remediate::plan(report);
     let mut o = String::new();
     let email = esc(&report.target.email);

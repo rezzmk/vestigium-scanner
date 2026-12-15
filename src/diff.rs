@@ -215,6 +215,15 @@ fn exposures(r: &Report) -> BTreeMap<Key, (usize, Change)> {
 
 /// Human-readable summary of one delta.
 pub fn render(d: &Delta) -> String {
+    use crate::report::neutralize;
+    // Labels come from report files, which came from remote services.
+    let mut d = d.clone();
+    d.target = neutralize(&d.target);
+    for c in d.added.iter_mut().chain(d.removed.iter_mut()) {
+        c.label = neutralize(&c.label);
+        c.detail = c.detail.as_deref().map(neutralize);
+    }
+    d.new_gaps = d.new_gaps.iter().map(|g| neutralize(g)).collect();
     let mut o = String::new();
     let head = if d.first_scan {
         format!(
@@ -374,5 +383,17 @@ mod tests {
         assert_eq!(d.new_gaps, vec!["hibp".to_string()]);
         assert!(!d.fails(FailOn::Any), "a gap is a warning, not an exposure");
         assert!(render(&d).contains("proves nothing"));
+    }
+
+    #[test]
+    fn rendered_diff_neutralizes_escape_sequences() {
+        let old = report("a@example.com");
+        let mut new = old.clone();
+        let mut b = breach("evil");
+        b.title = "Evil\u{1b}]52;c;Zm9v\u{7}".into();
+        new.timeline.push(b);
+        let out = render(&diff(Some(&old), &new).unwrap());
+        assert!(!out.contains('\u{1b}') && !out.contains('\u{7}'), "{out:?}");
+        assert!(out.contains("\\u{1b}"));
     }
 }
