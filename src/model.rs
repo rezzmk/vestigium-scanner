@@ -167,7 +167,17 @@ impl Finding {
 
 /// `extra` keys that are machine tags for remediation rules rather than
 /// information for a reader. Human renderers skip them.
-pub const INTERNAL_EXTRA_KEYS: &[&str] = &["avatar", "kind", "spf", "dmarc"];
+pub const INTERNAL_EXTRA_KEYS: &[&str] = &[
+    "avatar",
+    "kind",
+    "spf",
+    "dmarc",
+    "mta_sts",
+    "tls_rpt",
+    "dkim",
+    "bimi",
+    "consumer_domain",
+];
 
 /// What happened when we asked a source. The whole point of keeping this
 /// separate from the findings is so a report can never render "we asked and
