@@ -2,6 +2,13 @@
 name = "vestigium"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "Assemble an email address's public digital footprint, correlate breaches, and turn it into a remediation plan"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rezzmk/vestigium-scanner"
+readme = "README.md"
+keywords = ["osint", "breach", "security", "email", "audit"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 anyhow = "1.0.105"
