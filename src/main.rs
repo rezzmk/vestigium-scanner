@@ -6,7 +6,7 @@ use clap::Parser;
 use owo_colors::OwoColorize;
 
 use vestigium::cache::Cache;
-use vestigium::cli::{CheckArgs, Cli, Command};
+use vestigium::cli::{CheckArgs, Cli, Command, Format};
 use vestigium::config::{self, Config};
 use vestigium::engine::{self, Disposition, ScanOptions};
 use vestigium::http::Http;
@@ -74,16 +74,53 @@ async fn check(args: CheckArgs) -> Result<()> {
 
     let report = engine::scan(Arc::clone(&ctx), &target, &opts).await;
 
-    if args.json {
-        println!("{}", report::json::render(&report, args.reveal)?);
-    } else {
-        let style = report::terminal::Style {
-            color,
-            reveal: args.reveal,
-        };
-        print!("{}", report::terminal::render(&report, &style));
+    let rendered = match args.effective_format() {
+        Format::Terminal => {
+            let style = report::terminal::Style {
+                // Escape codes have no place in a file.
+                color: color && args.output.is_none(),
+                reveal: args.reveal,
+            };
+            report::terminal::render(&report, &style)
+        }
+        Format::Json => report::json::render(&report, args.reveal)? + "\n",
+        Format::Markdown => report::markdown::render(&report, args.reveal),
+        Format::Html => report::html::render(&report, args.reveal),
+        Format::Sarif => report::sarif::render(&report)? + "\n",
+    };
+
+    match &args.output {
+        Some(path) => {
+            write_private(path, &rendered)?;
+            eprintln!("wrote {}", path.display());
+        }
+        None => print!("{rendered}"),
     }
 
+    Ok(())
+}
+
+/// Reports describe a real person's exposure, so they are written owner-only
+/// (0600 on Unix) rather than with the umask's usual world-readable default.
+fn write_private(path: &std::path::Path, contents: &str) -> Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(path)
+        .with_context(|| format!("writing {}", path.display()))?;
+    // `mode` only applies on creation; tighten a pre-existing file too.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    f.write_all(contents.as_bytes())?;
     Ok(())
 }
 

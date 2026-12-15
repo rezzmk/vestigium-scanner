@@ -1,6 +1,6 @@
 //! Command-line surface.
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
@@ -39,9 +39,18 @@ pub struct CheckArgs {
     /// The email address to investigate.
     pub email: String,
 
-    /// Emit JSON instead of a human report.
-    #[arg(long)]
+    /// Emit JSON instead of a human report. Same as `--format json`.
+    #[arg(long, conflicts_with = "format")]
     pub json: bool,
+
+    /// Output format. `markdown`, `html` and `sarif` produce a self-audit with
+    /// prioritized remediation steps.
+    #[arg(long, value_enum)]
+    pub format: Option<Format>,
+
+    /// Write the report to this file (created 0600) instead of stdout.
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
 
     /// Print recovered passwords in cleartext instead of masked.
     #[arg(long)]
@@ -83,4 +92,24 @@ pub struct CheckArgs {
     /// Never colourise output.
     #[arg(long)]
     pub no_color: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Format {
+    Terminal,
+    Json,
+    Markdown,
+    Html,
+    Sarif,
+}
+
+impl CheckArgs {
+    /// The effective format, folding the `--json` shorthand in.
+    pub fn effective_format(&self) -> Format {
+        match (self.format, self.json) {
+            (Some(f), _) => f,
+            (None, true) => Format::Json,
+            (None, false) => Format::Terminal,
+        }
+    }
 }

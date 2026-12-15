@@ -13,6 +13,7 @@ pub mod engine;
 pub mod http;
 pub mod model;
 pub mod redact;
+pub mod remediate;
 pub mod report;
 pub mod sources;
 pub mod target;

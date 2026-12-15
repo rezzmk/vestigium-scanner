@@ -229,3 +229,133 @@ fn missing_catalogue_is_announced_not_silently_absent() {
         "a failed catalogue load must be visible in the report:\n{out}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Self-audit formats: the masking guarantee must hold for every one of them.
+
+fn report_with_hostile_strings() -> Report {
+    let mut r = report_with_a_password();
+    r.timeline.push(Breach {
+        canonical: "evil".into(),
+        title: "<script>alert(1)</script> | **Evil**".into(),
+        domain: None,
+        date: Some("2024-01".into()),
+        records: None,
+        data_classes: ["Passwords", "Phone numbers"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        seen_by: ["xposedornot".to_string()].into_iter().collect(),
+        confidence: Confidence::High,
+        in_hibp_catalogue: false,
+        sensitive: true,
+        description: None,
+    });
+    r.findings.push(
+        Finding::new("github", Category::Profile, "GitHub account: x").url("javascript:alert(1)"),
+    );
+    r
+}
+
+#[test]
+fn document_formats_mask_by_default() {
+    let r = report_with_a_password();
+    let outputs = [
+        ("markdown", report::markdown::render(&r, false)),
+        ("html", report::html::render(&r, false)),
+        ("sarif", report::sarif::render(&r).unwrap()),
+    ];
+    for (name, out) in outputs {
+        assert!(
+            !out.contains(SECRET),
+            "cleartext password leaked into {name}"
+        );
+        assert!(
+            !out.contains("Tr0ub4dor&amp;3"),
+            "escaped cleartext leaked into {name}"
+        );
+    }
+}
+
+#[test]
+fn document_formats_reveal_on_request() {
+    let r = report_with_a_password();
+    assert!(report::markdown::render(&r, true).contains(SECRET));
+    assert!(report::html::render(&r, true).contains("Tr0ub4dor&amp;3"));
+    // SARIF never carries values, even with --reveal: it feeds dashboards.
+    assert!(!report::sarif::render(&r).unwrap().contains(SECRET));
+}
+
+#[test]
+fn document_formats_lead_with_remediation() {
+    let r = report_with_a_password();
+    let md = report::markdown::render(&r, false);
+    let todo = md.find("## What to do").expect("no remediation section");
+    let creds = md.find("## Credentials").expect("no credentials section");
+    assert!(todo < creds, "actions must come before the evidence");
+    assert!(md.contains("VEST001"), "password rotation not recommended");
+    assert!(md.contains("- [ ] "), "steps should be a checklist");
+}
+
+#[test]
+fn html_escapes_everything_from_sources() {
+    let out = report::html::render(&report_with_hostile_strings(), false);
+    assert!(
+        !out.contains("<script>alert"),
+        "unescaped markup from a breach title"
+    );
+    assert!(out.contains("&lt;script&gt;"));
+    assert!(
+        !out.contains("href=\"javascript:"),
+        "non-web URL made clickable"
+    );
+    // Self-contained: nothing fetched from elsewhere.
+    for needle in ["<script src", "<link ", "@import", "<img "] {
+        assert!(!out.contains(needle), "external resource: {needle}");
+    }
+}
+
+#[test]
+fn markdown_escapes_table_breaking_characters() {
+    let out = report::markdown::render(&report_with_hostile_strings(), false);
+    let row = out
+        .lines()
+        .find(|l| l.contains("alert(1)") && l.starts_with('|'))
+        .expect("breach row missing");
+    // 5 columns → 6 unescaped pipes; the title's own pipe must be escaped.
+    let unescaped = row.matches('|').count() - row.matches("\\|").count();
+    assert_eq!(unescaped, 6, "title broke the table: {row}");
+    assert!(!out.contains("<script>"));
+}
+
+#[test]
+fn sarif_is_well_formed_2_1_0() {
+    let r = report_with_hostile_strings();
+    let v: serde_json::Value = serde_json::from_str(&report::sarif::render(&r).unwrap()).unwrap();
+    assert_eq!(v["version"], "2.1.0");
+    let run = &v["runs"][0];
+    let rules: Vec<&str> = run["tool"]["driver"]["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    let results = run["results"].as_array().unwrap();
+    assert!(!results.is_empty());
+    for res in results {
+        let id = res["ruleId"].as_str().unwrap();
+        let idx = res["ruleIndex"].as_u64().unwrap() as usize;
+        assert_eq!(rules[idx], id, "ruleIndex points at the wrong rule");
+        assert!(["error", "warning", "note"].contains(&res["level"].as_str().unwrap()));
+        assert!(
+            res["message"]["text"]
+                .as_str()
+                .is_some_and(|t| !t.is_empty())
+        );
+        assert!(res["partialFingerprints"]["vestigiumExposure/v1"].is_string());
+    }
+    // Sensitive-site membership and phone exposure both surface.
+    for id in ["VEST001", "VEST007", "VEST009"] {
+        assert!(results.iter().any(|r| r["ruleId"] == id), "{id} missing");
+    }
+}

@@ -30,6 +30,7 @@ pub fn render(report: &Report, style: &Style) -> String {
     let mut out = String::new();
     header(&mut out, report, style);
     summary(&mut out, report, style);
+    actions(&mut out, report, style);
     timeline(&mut out, report, style);
     credentials(&mut out, report, style);
     category_block(&mut out, report, Category::Profile, style);
@@ -244,6 +245,37 @@ fn credentials(out: &mut String, report: &Report, style: &Style) {
     }
 }
 
+/// The remediation plan in one line per action; the document formats carry
+/// the step-by-step detail.
+fn actions(out: &mut String, report: &Report, style: &Style) {
+    let plan = crate::remediate::plan(report);
+    if plan.is_empty() {
+        return;
+    }
+    rule(out, "what to do", style);
+    for r in &plan {
+        let sev = format!("{:<8}", r.severity.label());
+        let sev = match r.severity {
+            crate::remediate::Severity::Critical => paint!(style, sev, red),
+            crate::remediate::Severity::High => paint!(style, sev, yellow),
+            _ => paint!(style, sev, dimmed),
+        };
+        out.push_str(&format!(
+            "  {sev} {} {}\n",
+            r.title,
+            paint!(style, format!("({} item(s))", r.evidence.len()), dimmed)
+        ));
+    }
+    out.push_str(&format!(
+        "  {}\n",
+        paint!(
+            style,
+            "Step-by-step guidance: --format markdown | html | sarif",
+            dimmed
+        )
+    ));
+}
+
 fn category_block(out: &mut String, report: &Report, cat: Category, style: &Style) {
     let items: Vec<_> = report.findings_in(cat).collect();
     if items.is_empty() {
@@ -263,7 +295,7 @@ fn category_block(out: &mut String, report: &Report, cat: Category, style: &Styl
             out.push_str(&format!("    {}\n", wrap(d, 66, "    ")));
         }
         for (k, v) in &f.extra {
-            if k != "avatar" {
+            if !crate::model::INTERNAL_EXTRA_KEYS.contains(&k.as_str()) {
                 out.push_str(&format!(
                     "    {}\n",
                     paint!(style, format!("{k}: {v}"), dimmed)
