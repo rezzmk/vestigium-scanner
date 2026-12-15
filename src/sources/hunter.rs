@@ -61,7 +61,7 @@ impl Source for Hunter {
     }
 
     fn discloses(&self) -> &'static str {
-        "the full email address, in the query string, with your API key"
+        "the full email address, in the query string, authenticated with your API key"
     }
 
     async fn probe(&self, ctx: &Ctx, target: &Target) -> Result<Vec<Finding>, ProbeError> {
@@ -70,12 +70,14 @@ impl Source for Hunter {
             .key("hunter")
             .ok_or_else(|| ProbeError::Other("no Hunter.io API key".into()))?;
 
+        // The key goes in a header, not the query string: URLs end up in proxy
+        // and server logs, and form the cache key here.
         let url = format!(
-            "https://api.hunter.io/v2/email-verifier?email={}&api_key={}",
-            urlencoding::encode(&target.email),
-            urlencoding::encode(key)
+            "https://api.hunter.io/v2/email-verifier?email={}",
+            urlencoding::encode(&target.email)
         );
-        let Some(r): Option<Response> = ctx.http.get_json(&url, &[], None).await? else {
+        let auth = [("x-api-key", key.to_string())];
+        let Some(r): Option<Response> = ctx.http.get_json(&url, &auth, None).await? else {
             return Ok(Vec::new());
         };
         let Some(d) = r.data else { return Ok(Vec::new()) };
