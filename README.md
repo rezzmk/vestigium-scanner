@@ -3,8 +3,9 @@
 [![CI](https://github.com/rezzmk/vestigium-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/rezzmk/vestigium-scanner/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-<!-- Demo: record docs/demo.gif with `vhs docs/demo.tape` (see the tape for steps), then
-     replace this comment with: ![vestigium --dry-run](docs/demo.gif) -->
+![vestigium --dry-run: what each source would receive, with no network requests](docs/demo.gif)
+
+<sub>Recorded from <code>docs/demo.tape</code> with <a href="https://github.com/charmbracelet/vhs">vhs</a>.</sub>
 
 Assemble an email address's public digital footprint from every source
 reachable, and correlate the results into a single timeline.
