@@ -1,5 +1,11 @@
 # vestigium
 
+[![CI](https://github.com/rezzmk/vestigium-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/rezzmk/vestigium-scanner/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
+<!-- Demo: record docs/demo.gif with `vhs docs/demo.tape` (see the tape for steps), then
+     replace this comment with: ![vestigium --dry-run](docs/demo.gif) -->
+
 Assemble an email address's public digital footprint from every source
 reachable, and correlate the results into a single timeline.
 
@@ -235,3 +241,27 @@ cargo test     # parsers against real captured payloads, correlation,
 Source parsers are tested against payloads captured from the live APIs,
 including each one's "not found" shape — both XposedOrNot and LeakCheck answer
 HTTP 200 for a clean address, so status codes alone would be misleading.
+
+## Install
+
+Prebuilt binaries for Linux (x86_64, static musl), macOS (Apple Silicon and
+Intel) and Windows are attached to each
+[release](https://github.com/rezzmk/vestigium-scanner/releases), each with a
+`.sha256` file. To build from source:
+
+```
+cargo install --locked --git https://github.com/rezzmk/vestigium-scanner
+```
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately,
+especially anything that leaks a credential.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option. Unless you explicitly state
+otherwise, any contribution intentionally submitted for inclusion in this work,
+as defined in the Apache-2.0 license, shall be dual licensed as above, without
+any additional terms or conditions.
