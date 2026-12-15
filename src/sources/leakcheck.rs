@@ -258,9 +258,10 @@ impl Source for LeakCheckPro {
             "https://leakcheck.io/api/v2/query/{}",
             urlencoding::encode(&target.email)
         );
+        // Never cache: these bodies contain cleartext credentials.
         let Some(r): Option<ProResponse> = ctx
             .http
-            .get_json(&url, &[("x-api-key", key)], None)
+            .get_json_uncached(&url, &[("x-api-key", key)])
             .await?
         else {
             return Ok(Vec::new());

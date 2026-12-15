@@ -143,6 +143,27 @@ impl Http {
         headers: &[(&str, String)],
         cache_ttl_override: Option<u64>,
     ) -> Result<Fetched, HttpError> {
+        self.fetch(url, headers, cache_ttl_override, true).await
+    }
+
+    /// GET that neither reads nor writes the on-disk cache. For endpoints whose
+    /// bodies carry cleartext credentials: masking them on screen means nothing
+    /// if a copy lands in `~/.cache` in the clear.
+    pub async fn get_uncached(
+        &self,
+        url: &str,
+        headers: &[(&str, String)],
+    ) -> Result<Fetched, HttpError> {
+        self.fetch(url, headers, None, false).await
+    }
+
+    async fn fetch(
+        &self,
+        url: &str,
+        headers: &[(&str, String)],
+        cache_ttl_override: Option<u64>,
+        use_cache: bool,
+    ) -> Result<Fetched, HttpError> {
         if self.offline {
             return Err(HttpError::Network(
                 "offline client: --dry-run makes no network requests".into(),
@@ -150,9 +171,10 @@ impl Http {
         }
 
         let cache_key = format!("GET {url}");
-        let cached = match cache_ttl_override {
-            Some(ttl) => self.cache.get_with_ttl(&cache_key, ttl),
-            None => self.cache.get(&cache_key),
+        let cached = match (use_cache, cache_ttl_override) {
+            (false, _) => None,
+            (true, Some(ttl)) => self.cache.get_with_ttl(&cache_key, ttl),
+            (true, None) => self.cache.get(&cache_key),
         };
         if let Some(body) = cached {
             return Ok(Fetched::Body(body));
@@ -204,7 +226,9 @@ impl Http {
                         return Err(HttpError::Status(status));
                     }
                     let body = r.text().await.map_err(|e| HttpError::Network(e.to_string()))?;
-                    self.cache.put(&cache_key, &body);
+                    if use_cache {
+                        self.cache.put(&cache_key, &body);
+                    }
                     return Ok(Fetched::Body(body));
                 }
                 Err(e) => {
@@ -301,9 +325,9 @@ impl Http {
                     if cache {
                         self.cache.put(&cache_key, &text);
                     }
-                    return serde_json::from_str::<T>(&text).map(Some).map_err(|e| {
-                        HttpError::Decode(format!("{e} (body started {:?})", truncate(&text, 120)))
-                    });
+                    return serde_json::from_str::<T>(&text)
+                        .map(Some)
+                        .map_err(|e| decode_error(e, &text, cache));
                 }
                 Err(e) => {
                     if attempt < MAX_RETRIES && (e.is_timeout() || e.is_connect()) {
@@ -382,12 +406,35 @@ impl Http {
         headers: &[(&str, String)],
         cache_ttl_override: Option<u64>,
     ) -> Result<Option<T>, HttpError> {
-        match self.get(url, headers, cache_ttl_override).await? {
-            Fetched::NotFound => Ok(None),
-            Fetched::Body(body) => serde_json::from_str::<T>(&body)
-                .map(Some)
-                .map_err(|e| HttpError::Decode(format!("{e} (body started {:?})", truncate(&body, 120)))),
-        }
+        decode(self.get(url, headers, cache_ttl_override).await?, true)
+    }
+
+    /// [`Http::get_json`] without the cache; see [`Http::get_uncached`].
+    pub async fn get_json_uncached<T: DeserializeOwned>(
+        &self,
+        url: &str,
+        headers: &[(&str, String)],
+    ) -> Result<Option<T>, HttpError> {
+        decode(self.get_uncached(url, headers).await?, false)
+    }
+}
+
+fn decode<T: DeserializeOwned>(fetched: Fetched, echo_body: bool) -> Result<Option<T>, HttpError> {
+    match fetched {
+        Fetched::NotFound => Ok(None),
+        Fetched::Body(body) => serde_json::from_str::<T>(&body)
+            .map(Some)
+            .map_err(|e| decode_error(e, &body, echo_body)),
+    }
+}
+
+/// Uncached endpoints are exactly the ones that return cleartext credentials,
+/// and errors end up in the printed report, so their bodies are never echoed.
+fn decode_error(e: serde_json::Error, body: &str, echo_body: bool) -> HttpError {
+    if echo_body {
+        HttpError::Decode(format!("{e} (body started {:?})", truncate(body, 120)))
+    } else {
+        HttpError::Decode(e.to_string())
     }
 }
 

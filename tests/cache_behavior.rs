@@ -95,3 +95,47 @@ fn cached_bodies_are_not_world_readable() {
     }
     assert!(checked, "no cache file was written to check");
 }
+
+#[tokio::test]
+async fn uncached_requests_never_touch_the_disk_cache() {
+    let server = MockServer::start().await;
+    // A response shaped like a credential-bearing record. expect(2) proves the
+    // second call was not served from cache either.
+    let secret = "hunter2-cleartext-marker-7f3a";
+    Mock::given(method("GET"))
+        .and(path("/creds"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(format!(r#"{{"result":[{{"password":"{secret}"}}]}}"#)),
+        )
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let http = Http::new(
+        "vestigium-test".into(),
+        Cache::new(3600, true),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+
+    let url = format!("{}/creds", server.uri());
+    for _ in 0..2 {
+        let body: Option<serde_json::Value> = http.get_json_uncached(&url, &[]).await.unwrap();
+        assert!(body.is_some());
+    }
+
+    // Nothing under the request's key, and the marker in no cache file at all.
+    let cache = Cache::new(3600, true);
+    assert!(cache.get(&format!("GET {url}")).is_none());
+    if let Some(dir) = cache.dir() {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let contents = std::fs::read_to_string(entry.path()).unwrap_or_default();
+            assert!(
+                !contents.contains(secret),
+                "cleartext credential written to {}",
+                entry.path().display()
+            );
+        }
+    }
+}
