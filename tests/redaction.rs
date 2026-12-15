@@ -369,3 +369,34 @@ fn json_report_round_trips() {
     let back: Report = serde_json::from_str(&json).expect("JSON report must parse back");
     assert_eq!(back.findings.len(), r.findings.len());
 }
+
+#[test]
+fn json_never_carries_a_full_password_hash() {
+    // MD5 of "password": crackable instantly, so it is as sensitive as the
+    // password itself.
+    const HASH: &str = "5f4dcc3b5aa765d61d8327deb882cf99";
+    let mut r = report_with_a_password();
+    r.findings.push(
+        Finding::new("dehashed", Category::Credential, "Password hash exposed in Example")
+            .credential(Credential {
+                hash: Some(HASH.into()),
+                algorithm: Some("MD5".into()),
+                ..Default::default()
+            }),
+    );
+
+    let masked = report::json::render(&r, false).unwrap();
+    assert!(!masked.contains(HASH), "full hash leaked into JSON");
+    assert!(masked.contains("5f4dcc3b…"), "identifying prefix missing");
+
+    let revealed = report::json::render(&r, true).unwrap();
+    assert!(revealed.contains(HASH), "--reveal must include the hash");
+
+    for (name, out) in [
+        ("markdown", report::markdown::render(&r, false)),
+        ("html", report::html::render(&r, false)),
+        ("sarif", report::sarif::render(&r).unwrap()),
+    ] {
+        assert!(!out.contains(HASH), "full hash leaked into {name}");
+    }
+}
